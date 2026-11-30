@@ -1,0 +1,21 @@
+{
+ "key": "caeb3304a49149a58abd44fdd21ae381d18c4b58805883088c5eaa66b6b0658d",
+ "path": "C:\\Users\\19pol\\Documents\\coding_adventures\\2MbGif\\results\\stress_1x\\refs\\shooy\\ref.mkv",
+ "width": 636,
+ "height": 358,
+ "fps": 10,
+ "speed": 1.0,
+ "frames": 49,
+ "src": {
+  "width": 1920,
+  "height": 1080,
+  "fps": "30",
+  "frames": 146,
+  "pix_fmt": "yuv420p",
+  "color_range": "unknown",
+  "sar": "1:1"
+ },
+ "mask_min": 0.0,
+ "mask_max": 1.0,
+ "mask_mean": 0.437237385731145
+}

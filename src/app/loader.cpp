@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <numeric>
 #include <stdexcept>
 #include <string>
 
@@ -16,7 +17,6 @@ namespace {
 
 std::string quote(const std::string& s) { return "\"" + s + "\""; }
 
-// cmd.exe strips the outermost quotes of a /c command that starts with a quote; wrap once more.
 FILE* open_pipe(const std::string& cmd, const char* mode) {
 #ifdef _WIN32
     return popen(("\"" + cmd + "\"").c_str(), mode);
@@ -35,10 +35,10 @@ std::string ffprobe_bin() {
 }
 
 std::string fps_str(const VideoInfo& v) {
-    return v.fps_den == 1 ? std::to_string(v.fps_num) : std::to_string(v.fps_num) + "/" + std::to_string(v.fps_den);
+    const int g = std::gcd(v.fps_num, v.fps_den), n = v.fps_num / g, d = v.fps_den / g;
+    return d == 1 ? std::to_string(n) : std::to_string(n) + "/" + std::to_string(d);
 }
 
-// Same formula as eval/media.py::_procedural_mask (0.5 crossing on the nominal boundary).
 void procedural_mask(const MaskSpec& m, int W, int H, std::vector<uint8_t>& out) {
     out.resize(static_cast<size_t>(W) * H);
     const double feather_px = std::max(m.feather * H, 1e-6);
@@ -58,7 +58,7 @@ void procedural_mask(const MaskSpec& m, int W, int H, std::vector<uint8_t>& out)
         }
 }
 
-}  // namespace
+}
 
 VideoInfo probe(const std::string& path, const std::string& input_args) {
     const std::string cmd = ffprobe_bin() + " -v error " + input_args +
@@ -103,6 +103,7 @@ std::vector<std::string> mask_range_warnings(int amin, int amax) {
 
 Clip load_clip(const LoadOptions& opt, bool verbose) {
     if (opt.fps <= 0 || 100 % opt.fps != 0) throw std::runtime_error("--fps must divide 100 (GIF delays are centiseconds)");
+    if (!(opt.speed > 0)) throw std::runtime_error("--speed must be > 0");
     Clip clip;
     clip.src = probe(opt.video);
     const VideoInfo& src = clip.src;
@@ -115,7 +116,13 @@ Clip load_clip(const LoadOptions& opt, bool verbose) {
     const std::string Ws = std::to_string(W), Hs = std::to_string(H);
     std::string timing = "setpts=PTS-STARTPTS,trim=start_frame=" + std::to_string(opt.start_frame);
     if (opt.num_frames > 0) timing += ":end_frame=" + std::to_string(opt.start_frame + opt.num_frames);
-    timing += ",setpts=PTS-STARTPTS,fps=" + std::to_string(opt.fps);
+    timing += ",setpts=PTS-STARTPTS";
+    if (opt.speed != 1.0) {
+        char sp[128];
+        std::snprintf(sp, sizeof(sp), ",settb=AVTB,setpts=N/(%s*%.17g*TB)", fps_str(src).c_str(), opt.speed);
+        timing += sp;
+    }
+    timing += ",fps=" + std::to_string(opt.fps);
     const std::string vchain = timing + ",scale=" + Ws + ":" + Hs + ":flags=lanczos+accurate_rnd+full_chroma_int,format=rgba";
     const std::string mscale = "scale=" + Ws + ":" + Hs + ":flags=bilinear:in_range=" + opt.mask.range +
                                ":out_range=full,format=gray";
@@ -145,13 +152,13 @@ Clip load_clip(const LoadOptions& opt, bool verbose) {
         mask_in = " " + seq + " -i " + quote(opt.mask.path);
         graph = "[0:v]" + vchain + "[v];[1:v]" + timing + "," + mscale + "[m];[v][m]alphamerge=shortest=1[o]";
     } else {
-        graph = "[0:v]" + vchain + "[o]";  // procedural or no mask: alpha filled below
+        graph = "[0:v]" + vchain + "[o]";
     }
 
     const std::string cmd = ffmpeg_bin() + " -v error -nostdin -i " + quote(opt.video) + mask_in +
                             " -filter_complex " + quote(graph) +
                             " -map [o] -an -sn -fps_mode passthrough -f rawvideo -pix_fmt rgba -";
-    FILE* p = open_pipe(cmd, "rb");  // binary: text mode would mangle 0x0D/0x1A bytes
+    FILE* p = open_pipe(cmd, "rb");
     if (!p) throw std::runtime_error("cannot run ffmpeg");
     const size_t frame_bytes = static_cast<size_t>(W) * H * 4;
     std::vector<uint8_t> buf(frame_bytes);
@@ -174,7 +181,7 @@ Clip load_clip(const LoadOptions& opt, bool verbose) {
     if (clip.frames == 0) throw std::runtime_error("no frames decoded");
 
     const int n_src = opt.num_frames > 0 ? opt.num_frames : src.frames - opt.start_frame;
-    const double expected = static_cast<double>(n_src) * opt.fps * src.fps_den / src.fps_num;
+    const double expected = static_cast<double>(n_src) * opt.fps * src.fps_den / src.fps_num / opt.speed;
     if (std::abs(clip.frames - expected) > 1.0)
         throw std::runtime_error("decoded " + std::to_string(clip.frames) + " frames, expected ~" +
                                  std::to_string(expected) + " (mask shorter than video?)");
@@ -195,9 +202,10 @@ Clip load_clip(const LoadOptions& opt, bool verbose) {
     clip.mask_min = amin;
     clip.mask_max = amax;
     if (verbose) {
-        std::fprintf(stderr, "  loaded %dx%d @ %d fps, %d frames (src %dx%d @ %s, %d frames); mask min=%.3f max=%.3f\n",
-                     W, H, opt.fps, clip.frames, src.width, src.height, fps_str(src).c_str(), src.frames, amin / 255.0,
-                     amax / 255.0);
+        std::fprintf(stderr,
+                     "  loaded %dx%d @ %d fps, speed %.4gx, %d frames (src %dx%d @ %s, %d frames); mask min=%.3f max=%.3f\n",
+                     W, H, opt.fps, opt.speed, clip.frames, src.width, src.height, fps_str(src).c_str(), src.frames,
+                     amin / 255.0, amax / 255.0);
         if (mt != T::None)
             for (const auto& w : mask_range_warnings(amin, amax)) std::fprintf(stderr, "  [warn] %s\n", w.c_str());
     }

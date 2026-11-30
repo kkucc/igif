@@ -1,8 +1,3 @@
-"""Harness + encoder self-checks (Phase 0 and Phase 1). Needs the synthetic fixture (eval/make_fixture.py)
-and, for Phase 1, a Release build of igif / gif_roundtrip_test.
-
-  python eval/selftest.py [--manifest samples/clips.json] [--clip synthetic] [--proc-clip F] [--tmp results/selftest]
-"""
 import argparse
 import hashlib
 import subprocess
@@ -45,7 +40,6 @@ def test_identity(ref):
 
 
 def test_mask_range(tmp):
-    """A limited-range (tv) mask must be expanded to 0..255; the same mask forced as 'full' must warn."""
     src = tmp / "range_video.mkv"
     run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=128x72:r=10:d=1",
          "-c:v", "ffv1", "-pix_fmt", "yuv420p", src])
@@ -106,7 +100,6 @@ def test_baseline_determinism_and_decode(ref, tmp):
 
 
 def decoders_agree(gif, W, H, n):
-    """ffmpeg and Pillow decode every frame identically; returns (ok, detail, ffmpeg frames)."""
     ff = np.stack(list(read_frames(gif, W, H, "rgb24")))
     pl = np.stack(list(pillow_frames(gif)))
     ok = ff.shape == pl.shape == (n, H, W, 3) and bool((ff == pl).all())
@@ -138,8 +131,6 @@ def test_igif_parity(exe, clip, ref, tmp, label):
 
 
 def test_real_mask_formats(exe, clip, tmp):
-    """User masks are the primary path: PNG sequence and DNxHR HQ (limited-range YUV) exported from the
-    fixture mask must load at full range and identically in the Python reference and igif."""
     d = reset_dir(tmp / "maskfmt")
     src = clip["mask"]["path"]
     (d / "seq").mkdir()
@@ -157,6 +148,56 @@ def test_real_mask_formats(exe, clip, tmp):
             check(f"user mask {label}: igif loader == reference", True)
         except PipelineError as e:
             check(f"user mask {label}: loads and matches", False, str(e)[-300:])
+
+
+def test_speed_alignment(exe, tmp):
+    from PIL import Image
+
+    d = reset_dir(tmp / "speed")
+    W, H, N, src_fps = 256, 144, 61, 30
+    n = np.arange(N)
+    rgb = np.stack([4 * n, 255 - 4 * n, n], axis=1).astype(np.uint8)
+    src = d / "count.mkv"
+    p = subprocess.Popen([FFMPEG, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
+                          "-r", str(src_fps), "-i", "-", "-c:v", "ffv1", "-pix_fmt", "bgr0", str(src)],
+                         stdin=subprocess.PIPE)
+    p.communicate(b"".join(np.broadcast_to(c, (H, W, 3)).tobytes() for c in rgb))
+    (d / "seq").mkdir()
+    for i in range(N):
+        Image.fromarray(np.full((H, W), 4 * i, np.uint8), "L").save(d / "seq" / f"m_{i:05d}.png")
+    run([FFMPEG, "-v", "error", "-y", "-framerate", str(src_fps), "-i", d / "seq" / "m_%05d.png",
+         "-c:v", "dnxhd", "-profile:v", "dnxhr_hq", "-pix_fmt", "yuv422p", "-color_range", "tv", d / "mask_dnxhr.mov"])
+
+    cases = [("1.0, PNG sequence", 1.0, 0, {"type": "sequence", "path": d / "seq" / "m_%05d.png"}),
+             ("1/0.6, PNG sequence", 1 / 0.6, 0, {"type": "sequence", "path": d / "seq" / "m_%05d.png"}),
+             ("1/0.6, DNxHR HQ", 1 / 0.6, 0, {"type": "video", "path": d / "mask_dnxhr.mov"}),
+             ("1/0.6, start_frame=7", 1 / 0.6, 7, {"type": "sequence", "path": d / "seq" / "m_%05d.png"}),
+             ("1.5 (uneven drops)", 1.5, 0, {"type": "sequence", "path": d / "seq" / "m_%05d.png"})]
+    for k, (label, speed, start, mask) in enumerate(cases):
+        clip = {"name": f"speed{k}", "video": src, "fps": 10, "width": W, "start_frame": start, "num_frames": None,
+                "speed": speed, "mask": mask}
+        try:
+            ref = make_reference(clip, d / f"ref{k}", log=lambda *_: None)
+        except PipelineError as e:
+            check(f"speed {label}: reference renders", False, str(e)[-300:])
+            continue
+        fr = np.stack(list(read_frames(ref["path"], W, H)))
+        r, g, b, a = (fr[..., c].astype(int) for c in range(4))
+        vid = r[:, 0, 0] // 4
+        flat = all(bool((fr[:, ..., c] == fr[:, :1, :1, c]).all()) for c in range(4))
+        unblended = flat and bool(((r == 4 * vid[:, None, None]) & (g == 255 - r) & (b == vid[:, None, None])).all())
+        msk = np.rint(a[:, 0, 0] / 4).astype(int)
+        r_ = src_fps * speed / 10
+        want = start + np.ceil((np.arange(len(vid)) + 0.5) * r_).astype(int) - 1
+        check(f"speed {label}: video == mask source frame on every output frame", bool((vid == msk).all()),
+              f"{len(vid)} frames, video {vid[:6].tolist()}..., mask {msk[:6].tolist()}...")
+        check(f"speed {label}: frames dropped only (no blending), expected frame pick",
+              unblended and bool((vid == want).all()), f"picked {vid.tolist()}")
+        try:
+            check_loader_parity(exe, clip, ref, d)
+            check(f"speed {label}: igif loader == reference", True)
+        except PipelineError as e:
+            check(f"speed {label}: igif loader == reference", False, str(e)[-300:])
 
 
 def test_igif_determinism_and_decode(exe, clip, ref, tmp):
@@ -180,7 +221,6 @@ def test_igif_determinism_and_decode(exe, clip, ref, tmp):
     ok, detail, _ = decoders_agree(gif, ref["width"], ref["height"], ref["frames"])
     check("igif gif: ffmpeg == Pillow on every frame", ok, detail)
 
-    # Put the cap inside this clip's quality range so the bisection path runs.
     sizes = []
     for q in ("0", "1"):
         run_igif(exe, [*clip_args(clip), "--quality", q, "-o", str(d / f"q{q}.gif")])
@@ -196,7 +236,6 @@ def test_igif_determinism_and_decode(exe, clip, ref, tmp):
 
 
 def test_static_roundtrip(exe, tmp):
-    """A static clip with <= 64 well-separated colours and I = 1 must decode back exactly."""
     d = reset_dir(tmp / "static")
     W, H, N = 160, 96, 5
     levels = np.array([0, 85, 170, 255], np.uint8)
@@ -226,7 +265,7 @@ def test_reference_determinism(clip, tmp):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser()
     ap.add_argument("--manifest", default="samples/clips.json")
     ap.add_argument("--clip", default="synthetic")
     ap.add_argument("--proc-clip", default="F", help="clip with a procedural mask for the loader parity check")
@@ -260,6 +299,9 @@ def main():
             test_igif_parity(exe, proc, make_reference(proc, tmp / "ref_proc", log=lambda *_: None), tmp,
                              f"{proc['name']}, procedural mask")
         test_real_mask_formats(exe, clip, tmp)
+        test_speed_alignment(exe, tmp)
+        rc, _, err = run_igif(exe, [*clip_args(clip), "--tau-roi", "3.5", "--quality", "0", "-o", str(tmp / "x.gif")])
+        check("igif rejects --tau-roi > 3 (ROI clamp cap)", rc == 2 and "tau-roi" in err, f"rc={rc}")
         test_igif_determinism_and_decode(exe, clip, ref, tmp)
         test_static_roundtrip(exe, tmp)
 

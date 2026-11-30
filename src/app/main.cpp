@@ -1,7 +1,3 @@
-// igif: importance-guided GIF encoder.
-//   igif --video in.mov [--mask mask.png|mask.mov|seq_%05d.png | --mask-ellipse cx,cy,rx,ry[,feather]]
-//        (--target-mb 1.9 | --quality 0.8) -o out.gif [options]
-// Last stdout line: RESULT status=<ok|infeasible> quality=<q> bytes=<n> frames=<n> width=<w> height=<h>
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -19,7 +15,7 @@
 
 namespace {
 
-constexpr int kQualitySteps = 1000;  // rate control searches quality = qi / kQualitySteps
+constexpr int kQualitySteps = 1000;
 
 void usage() {
     std::fprintf(stderr,
@@ -27,9 +23,10 @@ void usage() {
                  "mask:   --mask FILE  (image -> static; contains %% -> PNG sequence; else video)\n"
                  "        --mask-type auto|image|video|sequence   --mask-range auto|full|limited\n"
                  "        --mask-ellipse cx,cy,rx,ry[,feather]    --mask-box cx,cy,w,h[,feather]  (normalised)\n"
-                 "clip:   --width 636 --fps 10 --start-frame 0 --num-frames N\n"
+                 "clip:   --width 636 --fps 10 --start-frame 0 --num-frames N --speed 1.0\n"
+                 "        (start/num frames count source frames at original speed; speed drops frames, never blends)\n"
                  "rate:   --target-mb MB (largest size <= MB*10^6 bytes)  |  --quality 0..1\n"
-                 "tuning: --blur 0 --bg-quant 1 --dither 12 --w-min 0.05 --alpha 1 --tau-bg 48 --tau-roi 8\n"
+                 "tuning: --blur 0 --bg-quant 1 --dither 12 --w-min 0.05 --alpha 1 --tau-bg 48 --tau-roi 3 (max 3)\n"
                  "        --tau-gamma 2 --max-stale 10 --motion-refresh 0.3 --motion-delta 12\n"
                  "        --kmeans-iters 16 --sampler hist|alias --seed 1 --samples 262144\n"
                  "ablation: --dither-mode gated|uniform (uniform = same Bayer amplitude everywhere)\n"
@@ -57,7 +54,7 @@ double seconds_since(std::chrono::steady_clock::time_point t0) {
     return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 }
 
-}  // namespace
+}
 
 int main(int argc, char** argv) {
     LoadOptions lo;
@@ -89,6 +86,7 @@ int main(int argc, char** argv) {
             else if (a == "--fps") lo.fps = std::atoi(val().c_str());
             else if (a == "--start-frame") lo.start_frame = std::atoi(val().c_str());
             else if (a == "--num-frames") lo.num_frames = std::atoi(val().c_str());
+            else if (a == "--speed") lo.speed = std::strtod(val().c_str(), nullptr);
             else if (a == "--target-mb") target_mb = std::atof(val().c_str());
             else if (a == "--quality") quality = std::atof(val().c_str());
             else if (a == "-o" || a == "--output") out_path = val();
@@ -137,6 +135,8 @@ int main(int argc, char** argv) {
                                    : T::Video;
             else throw std::runtime_error("bad --mask-type " + mask_type);
         }
+        if (prm.tau_roi < 0 || prm.tau_roi > kTauRoiMax)
+            throw std::runtime_error("--tau-roi must be in [0, 3] (ROI clamp tolerance is capped at 3)");
         if (lo.mask.range != "auto" && lo.mask.range != "full" && lo.mask.range != "limited")
             throw std::runtime_error("--mask-range must be auto, full or limited");
         if (!out_path.empty() && (target_mb > 0) == (quality >= 0))
@@ -201,14 +201,14 @@ int main(int argc, char** argv) {
             if (size(kQualitySteps) <= cap) {
                 pick = kQualitySteps;
             } else if (size(0) <= cap) {
-                int lo_q = 0, hi_q = kQualitySteps;  // size(lo_q) <= cap < size(hi_q)
+                int lo_q = 0, hi_q = kQualitySteps;
                 while (hi_q - lo_q > 1) {
                     const int mid = (lo_q + hi_q) / 2;
                     (size(mid) <= cap ? lo_q : hi_q) = mid;
                 }
                 for (int q = std::max(1, lo_q - 4); q <= std::min(kQualitySteps - 1, lo_q + 4); ++q) size(q);
                 size_t best_size = 0;
-                for (const auto& [q, b] : cache)  // largest fitting size; ties -> higher quality
+                for (const auto& [q, b] : cache)
                     if (b.size() <= cap && b.size() >= best_size) {
                         best_size = b.size();
                         pick = q;

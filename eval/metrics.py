@@ -1,12 +1,3 @@
-"""Quality metrics on a decoded output vs the clip reference (RGB + mask in alpha).
-
-masked SSIM : SSIM map (Gaussian sigma=1.5, 11x11, K1/K2 defaults, mean of R/G/B maps) averaged over
-              pixels with I > 0.5, pooled over all frames. A 5 px border (half window) is excluded.
-full SSIM   : same map averaged over all interior pixels.
-bg SSIM     : same map averaged over pixels with I < 0.1 (background).
-flicker     : mean |X_t - X_{t-1}| (0..255, mean over RGB) over pixels with I > 0.5 in both t and t-1;
-              reported for output and source, delta = out - src (lower is better).
-"""
 import numpy as np
 from PIL import Image
 from skimage.metrics import structural_similarity
@@ -14,9 +5,9 @@ from skimage.metrics import structural_similarity
 from media import PipelineError, probe, read_frames
 
 SSIM_SIGMA = 1.5
-BORDER = 5  # (win_size - 1) // 2 for sigma=1.5, truncate=3.5
-ROI_LEVEL = 128  # I > 0.5 on the 8-bit mask; 128/255 = 0.502
-BG_LEVEL = 25    # I < 0.1 on the 8-bit mask; 25/255 = 0.098
+BORDER = 5
+ROI_LEVEL = 128
+BG_LEVEL = 25
 
 
 def ssim_map(a, b):
@@ -66,7 +57,6 @@ def evaluate(ref_meta, out_path):
         if prev is not None:
             pr, po, proi = prev
             both = roi & proi
-            # Integer sums: exact and order-independent.
             fl_out += int(np.abs(oo.astype(np.int16) - po).sum(axis=2, dtype=np.int64)[both].sum())
             fl_src += int(np.abs(rr.astype(np.int16) - pr).sum(axis=2, dtype=np.int64)[both].sum())
             fl_n += int(both.sum())
@@ -91,7 +81,6 @@ def evaluate(ref_meta, out_path):
 
 
 def gif_info(path):
-    """Independent (Pillow) parse: frame count, per-frame delays in ms, loop count."""
     with Image.open(path) as im:
         if im.format != "GIF":
             raise PipelineError(f"{path} is not a GIF")
@@ -111,7 +100,6 @@ def pillow_frames(path):
 
 
 def check_gif(path, ref_meta):
-    """Fail loudly unless the GIF has the reference frame count, constant 1/fps delays and infinite loop."""
     gi = gif_info(path)
     want = 1000 // ref_meta["fps"]
     problems = []

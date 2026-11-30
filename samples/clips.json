@@ -11,16 +11,19 @@
     {
       "name": "F",
       "video": "F.mov",
+      "speed": "1/0.6",
       "mask": { "type": "ellipse", "cx": 0.64, "cy": 0.74, "rx": 0.36, "ry": 0.44, "feather": 0.12 }
     },
     {
       "name": "float",
       "video": "float.mov",
+      "speed": "1/0.6",
       "mask": { "type": "ellipse", "cx": 0.515, "cy": 0.53, "rx": 0.25, "ry": 0.38, "feather": 0.12 }
     },
     {
       "name": "shooy",
       "video": "shooy.mov",
+      "speed": "1/0.6",
       "mask": { "type": "ellipse", "cx": 0.58, "cy": 0.72, "rx": 0.36, "ry": 0.44, "feather": 0.12 }
     }
   ]

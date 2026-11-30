@@ -1,10 +1,3 @@
-"""Strong ffmpeg + gifsicle baseline.
-
-1. palettegen=stats_mode=diff on the ROI crop (union bbox of I > roi_thresh over all frames),
-   255 colours + 1 reserved transparent index (same budget as ours).
-2. paletteuse=dither=bayer:diff_mode=rectangle on the full frame.
-3. gifsicle -O3 --lossy=N, N chosen by rate control (largest size not exceeding the cap).
-"""
 import shutil
 from pathlib import Path
 
@@ -27,12 +20,10 @@ def roi_bbox(ref_meta, thresh=0.05):
 
 
 def build_stage1(ref_meta, bbox, work, bayer_scale=2):
-    """Palette from ROI crop, then full-frame Bayer-dithered GIF (pre-gifsicle)."""
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
     palette, stage1 = work / "palette.png", work / "stage1.gif"
     x, y, w, h = bbox
-    # format=rgb24 drops the mask (alpha) so it can't be interpreted as transparency.
     run([FFMPEG, "-v", "error", "-nostdin", "-y", "-i", ref_meta["path"],
          "-vf", f"format=rgb24,crop={w}:{h}:{x}:{y},palettegen=max_colors=256:reserve_transparent=1:stats_mode=diff",
          "-frames:v", "1", "-update", "1", palette])
@@ -43,9 +34,6 @@ def build_stage1(ref_meta, bbox, work, bayer_scale=2):
 
 
 def build_stage1_prev(ref_meta, work):
-    """The user's earlier PowerShell workflow (fps/scale come from the shared reference, speed 1.0x):
-    unsharp=3:3:0.5, palettegen=max_colors=64:stats_mode=diff on the full frame,
-    paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle."""
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
     palette, stage1 = work / "palette.png", work / "stage1.gif"
@@ -71,12 +59,6 @@ def gifsicle_lossy(src, dst, n):
 
 
 def search_lossy(stage1, cache_dir, cap_bytes, cache, n_max=400, neighborhood=4):
-    """Pick the gifsicle lossiness whose output is the largest size <= cap.
-
-    Size is only roughly monotone in N, so: bisect for the smallest fitting N, then also try the
-    `neighborhood` values just below/above it, and choose the largest fitting size (ties -> smaller N).
-    `cache` maps N -> bytes and is shared across caps for one stage1. Returns N or None if infeasible.
-    """
     def size(n):
         return cached_lossy(stage1, cache_dir, cache, n)
 
@@ -84,7 +66,7 @@ def search_lossy(stage1, cache_dir, cap_bytes, cache, n_max=400, neighborhood=4)
         return 0
     if size(n_max) > cap_bytes:
         return None
-    lo, hi = 0, n_max  # size(lo) > cap, size(hi) <= cap
+    lo, hi = 0, n_max
     while hi - lo > 1:
         mid = (lo + hi) // 2
         if size(mid) <= cap_bytes:

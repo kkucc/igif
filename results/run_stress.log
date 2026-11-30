@@ -1,0 +1,85 @@
+  mask: mask.mkv pix_fmt=gray range_tag=pc range_mode=auto
+  reference: 636x358 @ 20 fps, speed 1x, 80 frames (src 1280x720 @ 30, 180 frames); mask min=0.000 max=1.000 mean=0.130
+[baseline/synthetic] src 1280x720 -> 636x358 @ 20 fps, speed 1x, 80 frames
+  roi bbox (I>0.05): x=82 y=87 w=515 h=262
+  cap 1.0 MB: INFEASIBLE (most aggressive setting 10000 -> 1,094,186 B)
+  cap 1.5 MB: param=206    1,497,784 B  maskedSSIM=0.8247 bgSSIM=0.6749 fullSSIM=0.7013 flicker=17.086 (src 16.745, delta +0.341)
+  cap 1.9 MB: param=0      1,556,388 B  maskedSSIM=0.8334 bgSSIM=0.6749 fullSSIM=0.7023 flicker=17.058 (src 16.745, delta +0.313)
+  51.6s
+  reference: 636x358 @ 10 fps, speed 1x, 32 frames (src 1920x1080 @ 30, 97 frames); mask min=0.000 max=1.000 mean=0.423
+[baseline/F] src 1920x1080 -> 636x358 @ 10 fps, speed 1x, 32 frames
+  roi bbox (I>0.05): x=150 y=88 w=486 h=270
+  cap 1.0 MB: param=2395     999,954 B  maskedSSIM=0.7418 bgSSIM=0.7144 fullSSIM=0.7265 flicker=6.238 (src 5.715, delta +0.523)
+  cap 1.5 MB: param=42     1,498,503 B  maskedSSIM=0.8362 bgSSIM=0.8353 fullSSIM=0.8354 flicker=5.742 (src 5.715, delta +0.027)
+  cap 1.9 MB: param=0      1,539,245 B  maskedSSIM=0.8376 bgSSIM=0.8356 fullSSIM=0.8362 flicker=5.739 (src 5.715, delta +0.024)
+  113.8s
+  reference: 636x358 @ 10 fps, speed 1x, 99 frames (src 1920x1080 @ 30, 296 frames); mask min=0.000 max=1.000 mean=0.301
+[baseline/float] src 1920x1080 -> 636x358 @ 10 fps, speed 1x, 99 frames
+  roi bbox (I>0.05): x=146 y=34 w=363 h=311
+  cap 1.0 MB: INFEASIBLE (most aggressive setting 10000 -> 2,012,608 B)
+  cap 1.5 MB: INFEASIBLE (most aggressive setting 10000 -> 2,012,608 B)
+  cap 1.9 MB: INFEASIBLE (most aggressive setting 10000 -> 2,012,608 B)
+  10.0s
+  reference: 636x358 @ 10 fps, speed 1x, 49 frames (src 1920x1080 @ 30, 146 frames); mask min=0.000 max=1.000 mean=0.437
+[baseline/shooy] src 1920x1080 -> 636x358 @ 10 fps, speed 1x, 49 frames
+  roi bbox (I>0.05): x=112 y=81 w=514 h=277
+  cap 1.0 MB: INFEASIBLE (most aggressive setting 10000 -> 2,168,904 B)
+  cap 1.5 MB: INFEASIBLE (most aggressive setting 10000 -> 2,168,904 B)
+  cap 1.9 MB: INFEASIBLE (most aggressive setting 10000 -> 2,168,904 B)
+  9.6s
+wrote results\stress_1x\baseline\summary.csv
+[prev/synthetic] src 1280x720 -> 636x358 @ 20 fps, speed 1x, 80 frames
+  cap 1.0 MB: param=0        920,152 B  maskedSSIM=0.7317 bgSSIM=0.7594 fullSSIM=0.7508 flicker=17.385 (src 16.745, delta +0.640)
+  cap 1.5 MB: param=0        920,152 B  maskedSSIM=0.7317 bgSSIM=0.7594 fullSSIM=0.7508 flicker=17.385 (src 16.745, delta +0.640)
+  cap 1.9 MB: param=0        920,152 B  maskedSSIM=0.7317 bgSSIM=0.7594 fullSSIM=0.7508 flicker=17.385 (src 16.745, delta +0.640)
+  cap fixed MB: param=150      915,570 B  maskedSSIM=0.7281 bgSSIM=0.7594 fullSSIM=0.7503 flicker=17.389 (src 16.745, delta +0.643)
+  49.6s
+[prev/F] src 1920x1080 -> 636x358 @ 10 fps, speed 1x, 32 frames
+  cap 1.0 MB: param=0        972,526 B  maskedSSIM=0.8797 bgSSIM=0.8858 fullSSIM=0.8823 flicker=6.081 (src 5.715, delta +0.366)
+  cap 1.5 MB: param=0        972,526 B  maskedSSIM=0.8797 bgSSIM=0.8858 fullSSIM=0.8823 flicker=6.081 (src 5.715, delta +0.366)
+  cap 1.9 MB: param=0        972,526 B  maskedSSIM=0.8797 bgSSIM=0.8858 fullSSIM=0.8823 flicker=6.081 (src 5.715, delta +0.366)
+  cap fixed MB: param=150      943,271 B  maskedSSIM=0.8740 bgSSIM=0.8845 fullSSIM=0.8791 flicker=6.080 (src 5.715, delta +0.365)
+  27.5s
+[prev/float] src 1920x1080 -> 636x358 @ 10 fps, speed 1x, 99 frames
+  cap 1.0 MB: INFEASIBLE (most aggressive setting 10000 -> 1,183,051 B)
+  cap 1.5 MB: param=3550   1,499,976 B  maskedSSIM=0.5865 bgSSIM=0.5320 fullSSIM=0.5525 flicker=6.562 (src 0.538, delta +6.024)
+  cap 1.9 MB: param=1398   1,899,536 B  maskedSSIM=0.7157 bgSSIM=0.6158 fullSSIM=0.6517 flicker=3.807 (src 0.538, delta +3.269)
+  cap fixed MB: param=150    2,747,275 B  maskedSSIM=0.8684 bgSSIM=0.8126 fullSSIM=0.8337 flicker=0.939 (src 0.538, delta +0.401)
+  158.8s
+[prev/shooy] src 1920x1080 -> 636x358 @ 10 fps, speed 1x, 49 frames
+  cap 1.0 MB: INFEASIBLE (most aggressive setting 10000 -> 1,590,567 B)
+  cap 1.5 MB: INFEASIBLE (most aggressive setting 10000 -> 1,590,567 B)
+  cap 1.9 MB: param=6184   1,898,808 B  maskedSSIM=0.7551 bgSSIM=0.7586 fullSSIM=0.7568 flicker=18.099 (src 16.372, delta +1.727)
+  cap fixed MB: param=150    3,165,663 B  maskedSSIM=0.8796 bgSSIM=0.8596 fullSSIM=0.8682 flicker=17.271 (src 16.372, delta +0.899)
+  90.9s
+wrote results\stress_1x\prev\summary.csv
+[ours/synthetic] src 1280x720 -> 636x358 @ 20 fps, speed 1x, 80 frames
+  igif input frames == reference (bit-exact)
+  cap 1.0 MB: INFEASIBLE (most aggressive setting 0.000 -> 1,390,389 B)
+  cap 1.5 MB: param=1.000  1,428,232 B  maskedSSIM=0.9349 bgSSIM=0.9660 fullSSIM=0.9627 flicker=16.551 (src 16.745, delta -0.194)
+  cap 1.9 MB: param=1.000  1,428,232 B  maskedSSIM=0.9349 bgSSIM=0.9660 fullSSIM=0.9627 flicker=16.551 (src 16.745, delta -0.194)
+  37.3s
+[ours/F] src 1920x1080 -> 636x358 @ 10 fps, speed 1x, 32 frames
+  igif input frames == reference (bit-exact)
+  cap 1.0 MB: INFEASIBLE (most aggressive setting 0.000 -> 1,056,479 B)
+  cap 1.5 MB: param=1.000  1,450,018 B  maskedSSIM=0.8965 bgSSIM=0.9548 fullSSIM=0.9288 flicker=5.733 (src 5.715, delta +0.018)
+  cap 1.9 MB: param=1.000  1,450,018 B  maskedSSIM=0.8965 bgSSIM=0.9548 fullSSIM=0.9288 flicker=5.733 (src 5.715, delta +0.018)
+  23.4s
+[ours/float] src 1920x1080 -> 636x358 @ 10 fps, speed 1x, 99 frames
+  igif input frames == reference (bit-exact)
+  cap 1.0 MB: INFEASIBLE (most aggressive setting 0.000 -> 2,145,885 B)
+  cap 1.5 MB: INFEASIBLE (most aggressive setting 0.000 -> 2,145,885 B)
+  cap 1.9 MB: INFEASIBLE (most aggressive setting 0.000 -> 2,145,885 B)
+  15.2s
+[ours/shooy] src 1920x1080 -> 636x358 @ 10 fps, speed 1x, 49 frames
+  igif input frames == reference (bit-exact)
+  cap 1.0 MB: INFEASIBLE (most aggressive setting 0.000 -> 3,676,222 B)
+  cap 1.5 MB: INFEASIBLE (most aggressive setting 0.000 -> 3,676,222 B)
+  cap 1.9 MB: INFEASIBLE (most aggressive setting 0.000 -> 3,676,222 B)
+  13.8s
+wrote results\stress_1x\ours\summary.csv
+wrote results\stress_1x\plots\F_rd.png
+wrote results\stress_1x\plots\float_rd.png
+wrote results\stress_1x\plots\shooy_rd.png
+wrote results\stress_1x\plots\synthetic_rd.png
+stress exit 0

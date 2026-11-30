@@ -24,7 +24,6 @@ __constant__ int c_pal[255 * 3];
 __constant__ float c_bayer[64];
 __constant__ int c_tau2[256];
 
-// 8x8 Bayer matrix, values 0..63.
 const int kBayer8[64] = {0,  32, 8,  40, 2,  34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4,  36, 14, 46,
                          6,  38, 60, 28, 52, 20, 62, 30, 54, 22, 3,  35, 11, 43, 1,  33, 9,  41, 51, 19, 59, 27,
                          49, 17, 57, 25, 15, 47, 7,  39, 13, 45, 5,  37, 63, 31, 55, 23, 61, 29, 53, 21};
@@ -45,7 +44,6 @@ __global__ void blur_h(const uchar4* __restrict__ src, float4* __restrict__ tmp,
     tmp[y * W + x] = s;
 }
 
-// Vertical blur pass fused with the (1 - I)-weighted blend and quantisation.
 __global__ void blur_v_simplify(const uchar4* __restrict__ src, const float4* __restrict__ tmp,
                                 uchar4* __restrict__ dst, int W, int H, int r, int bg_quant) {
     const int x = blockIdx.x * blockDim.x + threadIdx.x, y = blockIdx.y * blockDim.y + threadIdx.y;
@@ -91,7 +89,6 @@ __global__ void point_centroids(const unsigned long long* w, const unsigned long
                      static_cast<int>((b[i] * 256 + ww / 2) / ww));
 }
 
-// Assign each point to its nearest centre (ties -> lowest index) and accumulate integer sums.
 __global__ void kmeans_assign(const int3* __restrict__ pc, const unsigned long long* __restrict__ w,
                               const unsigned long long* __restrict__ r, const unsigned long long* __restrict__ g,
                               const unsigned long long* __restrict__ b, int n, const int3* __restrict__ centres,
@@ -144,8 +141,6 @@ __global__ void map_kernel(const uchar4* __restrict__ proc, uint8_t* __restrict_
     idx[i] = static_cast<uint8_t>(best);
 }
 
-// Per frame t >= 1: number of background pixels (I < 0.5) whose simplified colour moved by more than
-// `delta` in any channel since t-1. Used to detect camera motion.
 __global__ void motion_kernel(const uchar4* __restrict__ proc, int W, int H, int delta, unsigned int* moved,
                               unsigned int* bg) {
     const int x = blockIdx.x * blockDim.x + threadIdx.x, y = blockIdx.y * blockDim.y + threadIdx.y;
@@ -158,9 +153,6 @@ __global__ void motion_kernel(const uchar4* __restrict__ proc, int W, int H, int
     if (abs(a.x - b.x) > delta || abs(a.y - b.y) > delta || abs(a.z - b.z) > delta) atomicAdd(&moved[f], 1u);
 }
 
-// Temporal clamp against the displayed canvas: keep the shown pixel (emit transparent) when its colour is
-// within tau(I) of the simplified source colour, unless it has been stale for max_stale frames or the
-// frame is a camera-motion refresh; otherwise show the newly mapped index.
 __global__ void clamp_kernel(const uchar4* __restrict__ proc, const uint8_t* __restrict__ idx,
                              uint8_t* __restrict__ canvas, uint16_t* __restrict__ age, uint8_t* __restrict__ out,
                              int* bbox, int W, int H, bool first, bool refresh, int max_stale) {
@@ -183,7 +175,7 @@ __global__ void clamp_kernel(const uchar4* __restrict__ proc, const uint8_t* __r
             const uint8_t cur = canvas[i];
             if (n == cur) {
                 emit = false;
-                age[i] = 0;  // display already matches the current mapping
+                age[i] = 0;
             } else if (refresh || (max_stale > 0 && age[i] >= max_stale)) {
                 emit = true;
             } else {
@@ -227,7 +219,7 @@ __global__ void alias_sample_kernel(const float* __restrict__ prob, const unsign
     const int s = blockIdx.x * blockDim.x + threadIdx.x;
     if (s >= S) return;
     const unsigned long long h = splitmix64(seed * 0xD1B54A32D192ED03ull + static_cast<unsigned long long>(s));
-    const unsigned long long i = ((h >> 32) * n) >> 32;  // uniform column
+    const unsigned long long i = ((h >> 32) * n) >> 32;
     const float u = static_cast<float>(h & 0xFFFFFFull) / 16777216.0f;
     out[s] = proc[u < prob[i] ? i : alias[i]];
 }
@@ -239,7 +231,7 @@ T* dalloc(size_t n) {
     return p;
 }
 
-}  // namespace igif_gpu
+}
 using namespace igif_gpu;
 
 void gpu_upload(GpuClip& g, const Clip& c) {
@@ -381,7 +373,7 @@ std::vector<Fixed3> gpu_kmeans(const Points& pts, std::vector<Fixed3> pal, int i
         CK(cudaMemcpy(&changed, dchg, sizeof(changed), cudaMemcpyDeviceToHost));
         for (int k = 0; k < K; ++k) {
             const uint64_t w = acc[k * 4];
-            if (w == 0) continue;  // empty cluster keeps its centre
+            if (w == 0) continue;
             for (int a = 0; a < 3; ++a) pal[k][a] = static_cast<int32_t>((acc[k * 4 + 1 + a] * 256 + w / 2) / w);
         }
         if (iters_run) *iters_run = it + 1;
@@ -409,7 +401,8 @@ std::vector<uint8_t> gpu_encode(GpuClip& g, double quality, const Params& p, int
     int tau2[256];
     for (int i = 0; i < 256; ++i) {
         const double I = i / 255.0;
-        const double tau = (1.0 - quality) * (p.tau_roi + (p.tau_bg - p.tau_roi) * std::pow(1.0 - I, p.tau_gamma));
+        double tau = (1.0 - quality) * (p.tau_roi + (p.tau_bg - p.tau_roi) * std::pow(1.0 - I, p.tau_gamma));
+        if (i >= kRoiLevel) tau = std::min(tau, (1.0 - quality) * kTauRoiMax);
         tau2[i] = static_cast<int>(std::floor(tau * tau));
     }
     CK(cudaMemcpyToSymbol(c_tau2, tau2, sizeof(tau2)));
@@ -429,7 +422,7 @@ std::vector<uint8_t> gpu_encode(GpuClip& g, double quality, const Params& p, int
         int bb[4];
         CK(cudaMemcpy(bb, g.bbox, sizeof(bb), cudaMemcpyDeviceToHost));
         gif::Rect r;
-        if (bb[2] < 0) {  // nothing changed: 1x1 transparent frame keeps the timing
+        if (bb[2] < 0) {
             r = {0, 0, 1, 1};
             rect[0] = gif::kTransparent;
         } else {

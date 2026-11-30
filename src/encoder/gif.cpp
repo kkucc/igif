@@ -32,7 +32,6 @@ struct BitWriter {
     }
 };
 
-// Open-addressing map (prefix code, byte) -> code. 8192 slots for at most 4096 - 258 live entries.
 struct Dict {
     static constexpr int kSlots = 8192;
     int32_t keys[kSlots];
@@ -55,7 +54,7 @@ struct Dict {
     }
 };
 
-}  // namespace
+}
 
 std::vector<uint8_t> lzw_encode(const uint8_t* data, size_t n, int min_code_size) {
     std::vector<uint8_t> out;
@@ -81,8 +80,6 @@ std::vector<uint8_t> lzw_encode(const uint8_t* data, size_t n, int min_code_size
         }
         bw.put(cur, width);
         dict.insert(cur, c, next++);
-        // The decoder builds its table one code behind the encoder, so the width grows when
-        // `next` passes 2^width, and a clear is sent as soon as code 4095 has been assigned.
         if (next == 4096) {
             bw.put(clear, width);
             dict.clear();
@@ -94,7 +91,6 @@ std::vector<uint8_t> lzw_encode(const uint8_t* data, size_t n, int min_code_size
         cur = c;
     }
     bw.put(cur, width);
-    // After reading the last code the decoder adds one more entry, which may widen the EOI code.
     if (next == (1 << width) && width < 12) ++width;
     bw.put(eoi, width);
     bw.flush();
@@ -106,9 +102,9 @@ void write_header(std::vector<uint8_t>& out, int width, int height, const Palett
     out.insert(out.end(), sig, sig + 6);
     put_u16(out, width);
     put_u16(out, height);
-    out.push_back(0xF7);  // global table, 8-bit colour resolution, 256 entries
-    out.push_back(0);     // background index
-    out.push_back(0);     // aspect
+    out.push_back(0xF7);
+    out.push_back(0);
+    out.push_back(0);
     out.insert(out.end(), palette.begin(), palette.end());
     const uint8_t netscape[] = {0x21, 0xFF, 0x0B, 'N', 'E', 'T', 'S', 'C', 'A', 'P', 'E', '2', '.', '0',
                                 0x03, 0x01, 0x00, 0x00, 0x00};
@@ -126,9 +122,9 @@ void write_frame(std::vector<uint8_t>& out, const uint8_t* indices, Rect r, int 
     put_u16(out, r.y);
     put_u16(out, r.w);
     put_u16(out, r.h);
-    out.push_back(0x00);  // no local table, not interlaced
+    out.push_back(0x00);
 
-    out.push_back(8);  // LZW minimum code size
+    out.push_back(8);
     const std::vector<uint8_t> lzw = lzw_encode(indices, static_cast<size_t>(r.w) * r.h, 8);
     for (size_t i = 0; i < lzw.size(); i += 255) {
         const size_t len = std::min<size_t>(255, lzw.size() - i);
@@ -147,4 +143,4 @@ bool write_file(const std::string& path, const std::vector<uint8_t>& bytes) {
     return std::fclose(f) == 0 && ok;
 }
 
-}  // namespace gif
+}

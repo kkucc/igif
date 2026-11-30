@@ -1,4 +1,4 @@
-clip,method,cap_mb,cap_bytes,status,param,bytes,frames,src_width,src_height,width,height,fps,masked_ssim,bg_ssim,full_ssim,flicker_out,flicker_src,flicker_delta,roi_frac
-float,baseline,1,1000000,infeasible,10000,2012608,99,1920,1080,636,358,10,,,,,,,
-float,baseline,1.5,1500000,infeasible,10000,2012608,99,1920,1080,636,358,10,,,,,,,
-float,baseline,1.9,1900000,infeasible,10000,2012608,99,1920,1080,636,358,10,,,,,,,
+clip,method,cap_mb,cap_bytes,status,param,bytes,frames,src_width,src_height,width,height,fps,speed,masked_ssim,bg_ssim,full_ssim,flicker_out,flicker_src,flicker_delta,roi_frac
+float,baseline,1,1000000,infeasible,10000,1300319,59,1920,1080,636,358,10,1.667,,,,,,,
+float,baseline,1.5,1500000,ok,4448,1499752,59,1920,1080,636,358,10,1.667,0.545513,0.500225,0.517971,7.941758,0.867091,7.074667,0.298413
+float,baseline,1.9,1900000,ok,1595,1899717,59,1920,1080,636,358,10,1.667,0.652509,0.570221,0.600115,5.206801,0.867091,4.339710,0.298413

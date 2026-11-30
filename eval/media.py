@@ -1,9 +1,3 @@
-"""ffmpeg/ffprobe helpers: manifest, probing, exact-size raw frame streaming, reference rendering.
-
-The reference for a clip is a single lossless FFV1 file (RGB + mask in alpha) at the experiment's
-fixed width/fps. Every encoder and every metric starts from this file, so scaler/colour-conversion
-differences can never leak into comparisons.
-"""
 import hashlib
 import json
 import math
@@ -19,12 +13,28 @@ FFMPEG = os.environ.get("FFMPEG", "ffmpeg")
 FFPROBE = os.environ.get("FFPROBE", "ffprobe")
 GIFSICLE = os.environ.get("GIFSICLE", "gifsicle")
 
-REF_VERSION = 2  # bump to invalidate cached references when the render chain changes
-CLIP_DEFAULTS = {"width": 636, "fps": 10, "start_frame": 0, "num_frames": None}
+REF_VERSION = 2
+CLIP_DEFAULTS = {"width": 636, "fps": 10, "start_frame": 0, "num_frames": None, "speed": 1.0}
 
 
 class PipelineError(RuntimeError):
     pass
+
+
+def parse_speed(v):
+    if isinstance(v, str) and "/" in v:
+        a, b = v.split("/", 1)
+        v = float(a) / float(b)
+    v = float(v)
+    if not v > 0:
+        raise PipelineError(f"speed must be > 0, got {v}")
+    return v
+
+
+def speed_filter(speed, src_fps):
+    if speed == 1.0:
+        return ""
+    return f",settb=AVTB,setpts=N/({Fraction(src_fps)}*{format(speed, '.17g')}*TB)"
 
 
 def run(cmd):
@@ -43,6 +53,7 @@ def load_manifest(path):
     clips = []
     for entry in data["clips"]:
         clip = {**defaults, **entry}
+        clip["speed"] = parse_speed(clip["speed"])
         clip["video"] = (path.parent / clip["video"]).resolve()
         mask = dict(clip["mask"])
         if "path" in mask:
@@ -81,7 +92,6 @@ def probe(path, count_frames=True, input_args=()):
 
 
 def read_frames(path, width, height, pix_fmt="rgba", input_args=()):
-    """Yield every decoded frame as an (H, W, C) uint8 array; one output frame per input frame."""
     ch = {"rgba": 4, "rgb24": 3, "gray": 1}[pix_fmt]
     frame_bytes = width * height * ch
     cmd = [FFMPEG, "-v", "error", "-nostdin", *input_args, "-i", str(path),
@@ -123,7 +133,6 @@ def _file_sig(p):
 
 
 def _procedural_mask(spec, w, h):
-    """Feathered box/ellipse in normalised frame coords; 0.5 crossing on the nominal boundary."""
     ys, xs = np.mgrid[0:h, 0:w].astype(np.float64)
     x, y = (xs + 0.5) / w, (ys + 0.5) / h
     feather_px = max(float(spec.get("feather", 0.02)) * h, 1e-6)
@@ -142,7 +151,6 @@ def _procedural_mask(spec, w, h):
 
 
 def make_reference(clip, out_dir, log=print):
-    """Render (or reuse) out_dir/ref.mkv: FFV1, RGB + mask in alpha, fixed width/fps. Returns metadata."""
     from PIL import Image
 
     out_dir = Path(out_dir).resolve()
@@ -156,11 +164,14 @@ def make_reference(clip, out_dir, log=print):
         log(f"  [warn] {clip['name']}: non-square SAR {src['sar']} is ignored")
     W, H = output_size(src["width"], src["height"], min(int(clip["width"]), src["width"]))
     a, n = int(clip["start_frame"]), clip["num_frames"]
+    speed = parse_speed(clip.get("speed", 1.0))
     timing = f"setpts=PTS-STARTPTS,trim=start_frame={a}" + (f":end_frame={a + int(n)}" if n else "") + \
-             f",setpts=PTS-STARTPTS,fps={fps}"
+             f",setpts=PTS-STARTPTS{speed_filter(speed, src['fps'])},fps={fps}"
 
     params = {"v": REF_VERSION, "video": _file_sig(clip["video"]), "mask": {k: str(v) for k, v in mask.items()},
               "W": W, "H": H, "fps": fps, "start": a, "n": n}
+    if speed != 1.0:
+        params["speed"] = format(speed, ".17g")
     if "path" in mask and mask["type"] != "sequence":
         params["mask_sig"] = _file_sig(mask["path"])
     key = hashlib.sha256(json.dumps(params, sort_keys=True).encode()).hexdigest()
@@ -176,7 +187,6 @@ def make_reference(clip, out_dir, log=print):
     if mtype in ("ellipse", "box"):
         png = out_dir / "mask_procedural.png"
         Image.fromarray(_procedural_mask(mask, W, H), "L").save(png)
-        # Same chain as an image mask, so `igif --mask mask_procedural.png` reproduces this reference exactly.
         mask_in, mchain = ["-loop", "1", "-framerate", str(src["fps"]), "-i", png], mscale
     elif mtype == "image":
         m = probe(mask["path"])
@@ -207,7 +217,6 @@ def make_reference(clip, out_dir, log=print):
          "-filter_complex", graph, "-map", "[o]", "-an", "-sn", "-c:v", "ffv1", "-level", "3", tmp])
     os.replace(tmp, ref)
 
-    # Decode back: exact frame count + mask range diagnostics.
     frames, amin, amax, asum = 0, 255, 0, 0
     for f in read_frames(ref, W, H, "rgba"):
         al = f[..., 3]
@@ -215,13 +224,13 @@ def make_reference(clip, out_dir, log=print):
     if frames == 0:
         raise PipelineError(f"{clip['name']}: reference has no frames")
     n_src = int(n) if n else src["frames"] - a
-    expected = n_src * fps / src["fps"]
+    expected = n_src * fps / src["fps"] / speed
     if abs(frames - expected) > 1.0:
         raise PipelineError(f"{clip['name']}: reference has {frames} frames, expected ~{float(expected):.1f}; mask shorter than video?")
-    meta = {"key": key, "path": str(ref), "width": W, "height": H, "fps": fps, "frames": frames,
+    meta = {"key": key, "path": str(ref), "width": W, "height": H, "fps": fps, "speed": speed, "frames": frames,
             "src": {**src, "fps": str(src["fps"])}, "mask_min": amin / 255, "mask_max": amax / 255,
             "mask_mean": asum / (255 * frames * W * H)}
-    log(f"  reference: {W}x{H} @ {fps} fps, {frames} frames (src {src['width']}x{src['height']} @ {src['fps']}, "
+    log(f"  reference: {W}x{H} @ {fps} fps, speed {speed:.4g}x, {frames} frames (src {src['width']}x{src['height']} @ {src['fps']}, "
         f"{src['frames']} frames); mask min={meta['mask_min']:.3f} max={meta['mask_max']:.3f} mean={meta['mask_mean']:.3f}")
     for w in mask_range_warnings(amin, amax):
         log(f"  [warn] {clip['name']}: {w}")

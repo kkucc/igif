@@ -1,8 +1,3 @@
-"""'ours': the igif CUDA encoder, driven per size cap through its own --target-mb rate control.
-
-Before encoding, igif's loaded frames are checked to be bit-identical to the clip reference, so both
-methods are measured against exactly the same input.
-"""
 import hashlib
 import os
 import re
@@ -29,6 +24,8 @@ def clip_args(clip):
     a = ["--video", clip["video"], "--width", clip["width"], "--fps", clip["fps"], "--start-frame", clip["start_frame"]]
     if clip["num_frames"]:
         a += ["--num-frames", clip["num_frames"]]
+    if clip.get("speed", 1.0) != 1.0:
+        a += ["--speed", repr(float(clip["speed"]))]
     m = clip["mask"]
     if m["type"] in ("ellipse", "box"):
         if float(m.get("value", 1.0)) != 1.0:
@@ -67,7 +64,6 @@ def check_loader_parity(exe, clip, ref, work):
 
 
 def encode_ours(clip, ref, caps, work, args):
-    """Yields (cap, status, param, bytes, gif_path or None); writes search.csv."""
     exe = igif_exe(getattr(args, "igif", None))
     check_loader_parity(exe, clip, ref, work)
     print("  igif input frames == reference (bit-exact)")

@@ -1,8 +1,3 @@
-"""Deterministic synthetic test clip: a detailed disc (the "skin", I=1) moving over a static, softened
-testsrc2 frame with one small moving box, plus a static gray mask box (I=0.4, "hands"). Writes <out>/video.mp4 and <out>/mask.mkv (FFV1 gray, full range).
-
-Smoke-test fixture only, not a benchmark.
-"""
 import argparse
 import subprocess
 from pathlib import Path
@@ -12,9 +7,9 @@ import numpy as np
 from media import FFMPEG, run
 
 W, H, R, SECONDS = 1280, 720, 30, 6
-OBJ, RAD, FEATHER = 400, 180, 10       # object tile size, disc radius, feather width (px)
-X0, DX, Y0 = 150, 600, 160             # tile x(n) = X0 + floor(DX*n/N), y fixed
-HANDS = (880, 560, 320, 140, 102)      # x, y, w, h, value (102/255 = 0.4)
+OBJ, RAD, FEATHER = 400, 180, 10
+X0, DX, Y0 = 150, 600, 160
+HANDS = (880, 560, 320, 140, 102)
 
 
 def disc_alpha_expr():
@@ -35,15 +30,13 @@ def mask_frames(n_frames):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__)
+    ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="samples/synthetic")
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     n = R * SECONDS
 
-    # Background: frozen, softened testsrc2 frame plus one small moving box (a showcase-like scene,
-    # not every pixel changing every frame).
     bg = (f"[0:v]trim=end_frame=1,loop=loop={n - 1}:size=1,setpts=N/{R}/TB,gblur=sigma=3[still];"
           f"[2:v]format=rgba[box];[still][box]overlay=x='60+5*n':y=620:shortest=1:eval=frame[bg];")
     graph = (bg + f"[1:v]format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='{disc_alpha_expr()}'[obj];"

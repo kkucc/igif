@@ -1,13 +1,3 @@
-"""Ablation of igif's stages at one size cap (default 1.9 MB) on every manifest clip.
-
-  python eval/ablation.py [--cap 1.9] [--clips F float shooy] [--out results/ablation]
-
-Variants are cumulative: a) weighted palette (uniform Bayer, no freeze, no blur), b) + no dither on the
-background, c0) + temporal freeze without ghosting fixes, c) + freeze with fixes (max staleness, camera-motion
-refresh, smooth tau ramp), d) + background blur, e) + background quantisation (Phase 1 default).
-Variants without the freeze have no rate knob: they are encoded once and flagged `over_cap` if too big;
-freeze variants that cannot reach the cap are encoded at quality 0 and flagged the same way.
-"""
 import argparse
 import csv
 import json
@@ -29,7 +19,7 @@ VARIANTS = [
     ("c0", "+ freeze (no fixes)", [*NO_SIMPLIFY, *NO_FIXES], True),
     ("c", "+ freeze (fixed)", NO_SIMPLIFY, True),
     ("d", "+ bg blur", ["--blur", "2", "--bg-quant", "1"], True),
-    ("e", "+ bg quantisation", ["--blur", "2", "--bg-quant", "12"], True),  # = Phase 1 defaults
+    ("e", "+ bg quantisation", ["--blur", "2", "--bg-quant", "12"], True),
 ]
 FIELDS = ["clip", "variant", "label", "cap_mb", "status", "quality", "bytes", "frames", "masked_ssim", "bg_ssim",
           "full_ssim", "flicker_out", "flicker_src", "flicker_delta"]
@@ -51,8 +41,6 @@ def encode(exe, clip, extra, rate, cap, gif):
 
 
 def pick_frames(ref):
-    """Middle frame, plus the frame 2 after the largest background motion in the middle 80% of the clip
-    (where freeze ghosting shows). Dark frames (fades, cuts to black) are never picked."""
     W, H = ref["width"], ref["height"]
     n = ref["frames"]
     prev, motion, luma = None, [0.0], []
@@ -70,7 +58,6 @@ def pick_frames(ref):
 
 
 def frame_sheet(ref, tiles, ts, path):
-    """One row per picked frame: source then every variant, at half size; labels on each tile."""
     W, H = ref["width"], ref["height"]
     w, h = W // 2, H // 2
     sheet = Image.new("RGB", (len(tiles) * w, len(ts) * h), (0, 0, 0))
@@ -86,7 +73,6 @@ def frame_sheet(ref, tiles, ts, path):
 
 
 def crop_sheet(ref, tiles, t, path):
-    """Full-resolution crop around the ROI of frame t, source then every variant."""
     W, H = ref["width"], ref["height"]
     f0 = next(f for i, f in enumerate(read_frames(ref["path"], W, H)) if i == t)
     ys, xs = np.nonzero(f0[..., 3] >= 128)
@@ -104,7 +90,7 @@ def crop_sheet(ref, tiles, t, path):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser()
     ap.add_argument("--manifest", default="samples/clips.json")
     ap.add_argument("--cap", type=float, default=1.9)
     ap.add_argument("--clips", nargs="*", default=["F", "float", "shooy"])

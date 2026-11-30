@@ -19,12 +19,12 @@ Points histogram_points(const Histogram& h) {
 namespace {
 
 struct Box {
-    int begin, end;  // range in the permutation
-    double sse;      // weighted sum of squared distances to the box centroid
-    int axis;        // channel with the largest weighted SSE
+    int begin, end;
+    double sse;
+    int axis;
 };
 
-}  // namespace
+}
 
 std::vector<Fixed3> median_cut(const Points& pts, int k) {
     const int n = static_cast<int>(pts.w.size());
@@ -72,7 +72,7 @@ std::vector<Fixed3> median_cut(const Points& pts, int k) {
         uint64_t total = 0;
         for (int i = bx.begin; i < bx.end; ++i) total += pts.w[perm[i]];
         uint64_t cum = 0;
-        int split = bx.begin + 1;  // first index of the right half
+        int split = bx.begin + 1;
         for (int i = bx.begin; i < bx.end - 1; ++i) {
             cum += pts.w[perm[i]];
             split = i + 1;
@@ -122,6 +122,5 @@ AliasTable build_alias(const std::vector<uint32_t>& weights) {
         scaled[l] = (scaled[l] + scaled[s]) - 1.0;
         (scaled[l] < 1.0 ? small : large).push_back(l);
     }
-    // Leftovers (rounding) keep prob = 1 and alias = self.
     return t;
 }

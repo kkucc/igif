@@ -71,6 +71,92 @@ Notes on current gaps:
 - Under `prev` rate control, pushing the 9.9 s `float` clip under 1.5–1.9 MB requires `--lossy=1398..3550`, producing severe temporal boiling (`+3.27` to `+6.02` flicker). `ours` preserves clean skin and background detail at 1.9 MB (`0.898` masked SSIM, `−0.14` flicker).
 - `shooy` currently bottoms out at 3.43 MB without lossy LZW because the temporary procedural ellipse covers ~44% of the frame during camera recoil. Tighter tracked masks from DaVinci Resolve and importance-weighted lossy LZW are next.
 
+## Figures
+
+![baseline (top) vs igif (bottom), both 1.00 MB](docs/hero.gif)
+
+Figure 1. Rate-matched comparison at the 1.00 MB target budget (F, 636×358, 10 fps). Top: ROI-palette ffmpeg + gifsicle --lossy baseline. bottom: igif. Both panels show decoded frames directly from the final output GIFs.
+
+The two GIFs together use 507 colours per frame, so a single-palette side-by-side would re-quantize both. The panels are instead redrawn as separate sub-images with their own local colour tables, alternating every 50 ms, and `eval/make_docs.py` checks every panel pixel-exact against the source GIFs. Rendered from the run in the table above (1.0× speed, `tau_roi` 8).
+
+| source | baseline (1.00 MB) | **igif (1.00 MB)** |
+|---|---|---|
+| ![source](docs/crop_source.png) | ![baseline](docs/crop_baseline.png) | ![igif](docs/crop_igif.png) |
+
+Figure 2. lossy-compression artifacts in the baseline vs igif.
+
+`F`, frame 16, window 150×120 at (285, 155), 3× nearest-neighbour zoom. PSNR of the crop vs source: baseline 30.15 dB, igif 35.37 dB. Same run as Figure 1.
+
+## Experiment log
+
+### Exp 1: playback speed 1/0.6 and `tau_roi` cap (2026-11-30)
+
+**What changed.**
+- `--speed` in igif and a per-clip `speed` in `clips.json`. `F`, `float` and `shooy` use `1/0.6`, which is the speed of my real workflow. `synthetic` stays at 1.0. Speed is applied to the video and the mask before `alphamerge`, then `fps=10` drops frames. No frames are blended. Baselines and metrics use the same sped-up reference frames, and igif's loaded frames are checked bit-identical to them on every run.
+- `tau_roi` cap. Where `I ≥ 0.9` the clamp tolerance is at most `(1 − q) · 3`, so 0 at quality 1 and 3 at quality 0. The default `--tau-roi` went from 8 to 3, and values above 3 are rejected. Background tau is unchanged.
+
+**Loader finding.** The first version used `setpts=PTS/S` on both inputs. A self-test with frame-index-coded video and mask showed the mask one source frame off the video after speed-up. Each stream is rounded to its own timebase after `setpts`, a PNG sequence has a 1/30 s timebase, and the `fps` filter then picks different source frames for video and mask. Fix: for `S ≠ 1` timestamps are rebuilt from the frame index on one fine timebase (`settb=AVTB,setpts=N/(src_fps*S*TB)`), so mask frame N always lands on video frame N. The 1.0× chain is unchanged and its frames are bit-identical to before. The `fps` filter keeps the last source frame that rounds into each output slot, at 1/0.6 from 30 fps that is source frames 2, 7, 12, … Self-tests: 43/43, including 15 speed checks (PNG sequence and DNxHR HQ masks, speeds 1.0, 1/0.6 and 1.5, with and without `start_frame`).
+
+**Results, speed 1/0.6 (main setting).** Cells report `Masked SSIM / Background SSIM / Flicker Δ`, `infeasible` notes the smallest achievable size. Coverage is the mean fraction of pixels with `I > 0.5` (procedural ellipses).
+
+| Clip | Coverage | Cap | `baseline` (ROI palette) | `prev` | `ours` |
+|---|---:|---:|---|---|---|
+| `F` (1.9 s, 19 fr) | 42.4% | 1.0 MB | 0.819 / 0.818 / +0.10 | 0.878 / 0.889 / +0.36 *(0.71 MB)* | **0.896 / 0.953 / +0.01** |
+| `F` (1.9 s, 19 fr) | 42.4% | 1.5–1.9 MB | 0.838 / 0.838 / +0.03 *(1.17 MB)* | 0.878 / 0.889 / +0.36 *(0.71 MB)* | **0.896 / 0.955 / +0.01** *(1.09 MB)* |
+| `float` (5.9 s, 59 fr) | 29.8% | 1.0 MB | infeasible *(1.30 MB)* | 0.623 / 0.560 / +6.36 | infeasible *(1.51 MB)* |
+| `float` (5.9 s, 59 fr) | 29.8% | 1.5 MB | 0.546 / 0.500 / +7.07 | 0.792 / 0.691 / +2.91 | infeasible *(1.51 MB)* |
+| `float` (5.9 s, 59 fr) | 29.8% | 1.9 MB | 0.653 / 0.570 / +4.34 | 0.853 / 0.782 / +1.24 | **0.878 / 0.971 / +0.01** |
+| `shooy` (2.9 s, 29 fr) | 43.6% | 1.0 MB | infeasible *(1.37 MB)* | 0.681 / 0.709 / +2.44 | infeasible *(2.35 MB)* |
+| `shooy` (2.9 s, 29 fr) | 43.6% | 1.5 MB | 0.718 / 0.669 / +1.46 | 0.816 / 0.816 / +1.32 | infeasible *(2.35 MB)* |
+| `shooy` (2.9 s, 29 fr) | 43.6% | 1.9 MB | 0.786 / 0.720 / +0.69 | **0.864 / 0.859 / +1.04** | infeasible *(2.35 MB)* |
+
+What fits at 1/0.6:
+
+| Clip | 1.0 MB | 1.5 MB | 1.9 MB |
+|---|---|---|---|
+| `F` | baseline, prev, ours | all | all |
+| `float` | prev | baseline, prev | all |
+| `shooy` | prev | baseline, prev | baseline, prev |
+
+`prev` with its own fixed `--lossy=150` (no cap): `F` 0.70 MB / 0.874, `float` 2.13 MB / 0.873, `shooy` 2.08 MB / 0.881.
+
+![F rate-distortion, speed 1/0.6](results/plots/F_rd.png)
+
+Figure 3. `F` at speed 1/0.6. Left: file size vs masked SSIM. Right: file size vs masked flicker Δ. Crosses under the axis mark caps where a method does not fit.
+
+![float rate-distortion, speed 1/0.6](results/plots/float_rd.png)
+
+Figure 4. `float` at speed 1/0.6, same layout as Figure 3.
+
+![shooy rate-distortion, speed 1/0.6](results/plots/shooy_rd.png)
+
+Figure 5. `shooy` at speed 1/0.6, same layout as Figure 3. `ours` does not fit any cap.
+
+**Results, speed 1.0 (stress test).** Same layout. Plots in `results/stress_1x/plots/`.
+
+| Clip | Coverage | Cap | `baseline` (ROI palette) | `prev` | `ours` |
+|---|---:|---:|---|---|---|
+| `F` (3.2 s, 32 fr) | 42.4% | 1.0 MB | 0.742 / 0.714 / +0.52 | **0.880 / 0.886 / +0.37** *(0.97 MB)* | infeasible *(1.06 MB)* |
+| `F` (3.2 s, 32 fr) | 42.4% | 1.5 MB | 0.836 / 0.835 / +0.03 | 0.880 / 0.886 / +0.37 *(0.97 MB)* | **0.897 / 0.955 / +0.02** *(1.45 MB)* |
+| `F` (3.2 s, 32 fr) | 42.4% | 1.9 MB | 0.838 / 0.836 / +0.02 | 0.880 / 0.886 / +0.37 *(0.97 MB)* | **0.897 / 0.955 / +0.02** *(1.45 MB)* |
+| `float` (9.9 s, 99 fr) | 29.8% | 1.0 MB | infeasible *(2.01 MB)* | infeasible *(1.18 MB)* | infeasible *(2.15 MB)* |
+| `float` (9.9 s, 99 fr) | 29.8% | 1.5 MB | infeasible | 0.586 / 0.532 / +6.02 | infeasible |
+| `float` (9.9 s, 99 fr) | 29.8% | 1.9 MB | infeasible | **0.716 / 0.616 / +3.27** | infeasible |
+| `shooy` (4.9 s, 49 fr) | 43.6% | 1.0–1.5 MB | infeasible *(2.17 MB)* | infeasible *(1.59 MB)* | infeasible *(3.68 MB)* |
+| `shooy` (4.9 s, 49 fr) | 43.6% | 1.9 MB | infeasible | **0.755 / 0.759 / +1.73** | infeasible |
+
+**Effect of the `tau_roi` cap.** The 1.0× frames are bit-identical to the earlier run, so the differences between this table and the *Results vs baselines* table come from the cap alone.
+- The quality-0 floor of `ours` went up: `F` from under 1.00 MB to 1.06 MB, `float` 1.64 → 2.15 MB (+31%), `shooy` 3.43 → 3.68 MB (+7%).
+- `ours` lost `F` at 1.0 MB (was 0.905) and `float` at 1.9 MB (was 0.898) at 1.0×.
+- At quality 1 nothing changes (`F` 1.45 MB, 0.897).
+- Masked flicker Δ moved from about −0.13 to about +0.01. The ROI now follows the source instead of freezing below it.
+- The freeze inside the ROI was the main byte saver on these clips. At 1/0.6 `F` and `float` still fit, `shooy` does not.
+
+**Open after Exp 1.**
+- `shooy` at 1/0.6 bottoms out at 2.35 MB. The ellipse covers 43.6% of the frame. Next: the tracked mask (`samples/shooy_mask.mov`, checked with `eval/validate_mask.py`), then lossy LZW.
+- The stage ablation above is from the old defaults (1.0×, `tau_roi` 8) and has not been re-run.
+- Figures 1 and 2 are from the old defaults too.
+
 ## Build & usage
 
 Requirements: Windows, MSVC (VS 2022), CUDA Toolkit (`nvcc`), CMake, `ffmpeg` on `PATH` (and `gifsicle` + Python `venv` for `eval/`).

@@ -1,21 +1,3 @@
-"""README media from existing eval results: hero GIF (baseline vs igif at equal size) and zoomed ROI crops.
-
-  python eval/make_docs.py [--clip F] [--cap 1.0] [--out docs]
-
-Inputs are the GIFs written by run_eval.py (results/<method>/<clip>/<method>_<cap>MB.gif); run it first.
-
-hero.gif stacks both encodes vertically and is pixel-exact: the two decoded GIFs together use more than 256
-colours, so a single-palette composite would re-quantize both. Instead each panel is redrawn as its own
-sub-image with a local colour table, the panels alternating at twice the clip rate (delay = half a frame,
->= 2 cs so browsers do not clamp it). The lower panel therefore lags the upper one by half a frame.
-Unchanged pixels use the transparent index. The script decodes hero.gif and checks every panel against the
-source GIFs exactly.
-
-crop_*.png: one frame (the middle one), the same window in source / baseline / igif, nearest-neighbour zoom so
-dither patterns stay visible. The window is the most textured region (source gradient energy) that lies fully
-inside the mask (I >= 0.9); it is chosen from the source only, never from the encodes. --crop-at overrides it
-(the README crops use `--crop 150x120 --crop-at 285,155` to frame the pistol on F).
-"""
 import argparse
 import csv
 import sys
@@ -27,11 +9,10 @@ from scipy.ndimage import minimum_filter, uniform_filter
 
 from media import PipelineError, load_manifest, make_reference, probe, read_frames
 
-STRIP = 16  # label strip height above each panel
+STRIP = 16
 
 
 def lzw_encode(idx, min_code=8):
-    """GIF LZW of a flat index sequence -> data sub-blocks (without the min-code-size byte)."""
     clear, eoi = 1 << min_code, (1 << min_code) + 1
     out, acc, nbits = bytearray(), 0, 0
 
@@ -80,7 +61,6 @@ def pack_rgb(f):
 
 
 def sub_image(x, y, idx, palette, delay_cs, transparent):
-    """GCE (disposal: none) + image descriptor with a 256-entry local colour table + LZW data."""
     h, w = idx.shape
     gce = bytes([0x21, 0xF9, 4, (1 << 2) | (1 if transparent is not None else 0)]) + \
         delay_cs.to_bytes(2, "little") + bytes([transparent or 0, 0])
@@ -92,14 +72,12 @@ def sub_image(x, y, idx, palette, delay_cs, transparent):
 
 
 def label_strip(text, w, fg, bg):
-    """Binary-rendered text (no antialiasing) so it maps exactly onto two palette entries."""
     m = Image.new("1", (w, STRIP), 0)
     ImageDraw.Draw(m).text((4, 2), text, fill=1, font=ImageFont.load_default())
     return np.where(np.array(m), fg, bg).astype(np.uint8)
 
 
 def write_hero(path, panels, W, H, fps):
-    """panels: [(label, frames as list of (H, W, 3) uint8)], all with the same frame count."""
     if 100 % (2 * fps):
         raise PipelineError(f"fps={fps}: half-frame delay is not a whole number of centiseconds")
     delay = 100 // (2 * fps)
@@ -116,7 +94,7 @@ def write_hero(path, panels, W, H, fps):
     T = len(panels[0][1])
     canvas_h = len(panels) * PH
     gif = bytearray(b"GIF89a" + W.to_bytes(2, "little") + canvas_h.to_bytes(2, "little") + bytes([0, 0, 0]))
-    gif += b"\x21\xFF\x0BNETSCAPE2.0\x03\x01\x00\x00\x00"  # loop forever
+    gif += b"\x21\xFF\x0BNETSCAPE2.0\x03\x01\x00\x00\x00"
     for t in range(T):
         for p, (label, frames) in enumerate(panels):
             cols, pal, strip = pal_info[p]
@@ -138,7 +116,6 @@ def write_hero(path, panels, W, H, fps):
 
 
 def verify_hero(path, panels, W, H):
-    """Every decoded sub-frame must show each panel's latest source frame exactly."""
     PH = STRIP + H
     n_sub = 0
     for k, comp in enumerate(read_frames(path, W, len(panels) * PH, "rgb24")):
@@ -157,7 +134,6 @@ def verify_hero(path, panels, W, H):
 
 
 def pick_crop(src, mask, cw, ch):
-    """Top-left of the cw x ch window inside I >= 0.9 with the highest mean source gradient energy."""
     g = src.astype(np.float64).mean(axis=2)
     gy, gx = np.gradient(g)
     energy = uniform_filter(gx * gx + gy * gy, size=(ch, cw), mode="constant")
@@ -177,7 +153,7 @@ def summary_row(results, method, clip, cap):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser()
     ap.add_argument("--manifest", default="samples/clips.json")
     ap.add_argument("--results", default="results")
     ap.add_argument("--refs", default="results/refs")

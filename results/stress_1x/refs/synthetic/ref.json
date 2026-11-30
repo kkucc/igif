@@ -1,0 +1,21 @@
+{
+ "key": "3eb85622168adb21eba8470368cdd31a11780cf6b539780b696d818c6d54caf7",
+ "path": "C:\\Users\\19pol\\Documents\\coding_adventures\\2MbGif\\results\\stress_1x\\refs\\synthetic\\ref.mkv",
+ "width": 636,
+ "height": 358,
+ "fps": 20,
+ "speed": 1.0,
+ "frames": 80,
+ "src": {
+  "width": 1280,
+  "height": 720,
+  "fps": "30",
+  "frames": 180,
+  "pix_fmt": "yuv420p",
+  "color_range": "tv",
+  "sar": "1:1"
+ },
+ "mask_min": 0.0,
+ "mask_max": 1.0,
+ "mask_mean": 0.1299018944741032
+}

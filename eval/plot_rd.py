@@ -1,9 +1,3 @@
-"""Rate-distortion plots per clip from every results/<method>/summary.csv.
-
-  python eval/plot_rd.py [--results results] [--out results/plots]
-
-Left: size -> masked SSIM (higher is better). Right: size -> masked flicker delta (lower is better).
-"""
 import argparse
 import csv
 from collections import defaultdict
@@ -14,7 +8,6 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
-# Fixed categorical order (validated reference palette slots 1..3); colour follows the method.
 METHOD_ORDER = ["baseline", "ours", "prev"]
 SLOTS = ["#257de0", "#f47230", "#00b894"]
 TEXT, TEXT2, GRID, SURFACE = "#191919", "#666666", "#e6e6e6", "#ffffff"
@@ -87,7 +80,6 @@ def plot_clip(clip, rows, out_dir):
                         markeredgewidth=2, linestyle="none")
                 ax.annotate(f"lossy={r['param']}", (x, y), xytext=(0, 9), textcoords="offset points",
                             color=TEXT2, fontsize=8, ha="center")
-            # "No fit" strip: one row per method, an x at every cap the method cannot reach.
             bad = [float(r["cap_mb"]) for r in rows if r["method"] == m and r["status"] == "infeasible"]
             strip.plot(bad, [i] * len(bad), marker="x", markersize=7, markeredgewidth=2, color=color, linestyle="none")
         strip.set_ylim(len(methods) - 0.5, -0.5)
@@ -129,7 +121,7 @@ def plot_all(results, out_dir):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser()
     ap.add_argument("--results", default="results")
     ap.add_argument("--out", default="results/plots")
     args = ap.parse_args()

@@ -1,10 +1,3 @@
-"""Rate-distortion evaluation: every method at every size cap for every manifest clip, on the decoded GIF.
-
-  python eval/run_eval.py [--methods baseline prev ours] [--manifest samples/clips.json] [--out results] [--caps 1.0 1.5 1.9]
-
-Per method: results/<method>/<clip>/{runs.csv,search.csv,<method>_<cap>MB.gif} and results/<method>/summary.csv.
-RD plots for all methods found under results/ go to results/plots/. `infeasible` (nothing <= cap) is a valid result.
-"""
 import argparse
 import csv
 import shutil
@@ -13,14 +6,14 @@ import time
 from pathlib import Path
 
 from baseline import build_stage1, build_stage1_prev, cached_gif, cached_lossy, reset_dir, roi_bbox, search_lossy
-from media import PipelineError, load_manifest, make_reference
+from media import PipelineError, load_manifest, make_reference, parse_speed
 from metrics import check_gif, evaluate
 
 MB = 1_000_000
 FIELDS = ["clip", "method", "cap_mb", "cap_bytes", "status", "param", "bytes", "frames", "src_width", "src_height",
-          "width", "height", "fps", "masked_ssim", "bg_ssim", "full_ssim", "flicker_out", "flicker_src",
+          "width", "height", "fps", "speed", "masked_ssim", "bg_ssim", "full_ssim", "flicker_out", "flicker_src",
           "flicker_delta", "roi_frac"]
-PREV_FIXED_LOSSY = 150  # the previous workflow's own gifsicle setting, reported as an extra (uncapped) point
+PREV_FIXED_LOSSY = 150
 
 
 def fmt(v):
@@ -37,7 +30,6 @@ def write_csv(path, rows, fields):
 
 
 def encode_baseline(clip, ref, caps, work, args):
-    """Yields (cap, status, param, bytes, gif_path or None); writes search.csv."""
     bbox = roi_bbox(ref, args.roi_thresh)
     print(f"  roi bbox (I>{args.roi_thresh}): x={bbox[0]} y={bbox[1]} w={bbox[2]} h={bbox[3]}")
     _, stage1 = build_stage1(ref, bbox, work, args.bayer_scale)
@@ -53,7 +45,6 @@ def encode_baseline(clip, ref, caps, work, args):
 
 
 def encode_prev(clip, ref, caps, work, args):
-    """Previous workflow: same rate control over gifsicle --lossy, plus its fixed --lossy=150 point (cap=None)."""
     _, stage1 = build_stage1_prev(ref, work)
     check_gif(stage1, ref)
     cache = {}
@@ -81,7 +72,7 @@ def run_clip(method, clip, out, caps, args):
     ref = make_reference(clip, out / "refs" / name)
     src = ref["src"]
     print(f"[{method}/{name}] src {src['width']}x{src['height']} -> {ref['width']}x{ref['height']} @ {ref['fps']} fps, "
-          f"{ref['frames']} frames")
+          f"speed {clip['speed']:.4g}x, {ref['frames']} frames")
     clip_dir = out / method / name
     work = reset_dir(clip_dir / "work")
     for old in clip_dir.glob(f"{method}_*MB.gif"):
@@ -94,7 +85,7 @@ def run_clip(method, clip, out, caps, args):
                "cap_bytes": "" if cap is None else int(round(cap * MB)),
                "status": status, "param": param, "bytes": nbytes, "frames": ref["frames"],
                "src_width": src["width"], "src_height": src["height"], "width": ref["width"],
-               "height": ref["height"], "fps": ref["fps"]}
+               "height": ref["height"], "fps": ref["fps"], "speed": f"{clip['speed']:.4g}"}
         if gif is None:
             print(f"  cap {cap} MB: INFEASIBLE (most aggressive setting {param} -> {nbytes:,d} B)")
             rows.append(row)
@@ -116,12 +107,13 @@ def run_clip(method, clip, out, caps, args):
 
 
 def main(argv=None, default_methods=("baseline", "prev", "ours")):
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser()
     ap.add_argument("--methods", nargs="+", default=list(default_methods), choices=sorted(METHODS))
     ap.add_argument("--manifest", default="samples/clips.json")
     ap.add_argument("--out", default="results")
     ap.add_argument("--caps", type=float, nargs="+", default=[1.0, 1.5, 1.9], help="size caps in MB (1 MB = 10^6 B)")
     ap.add_argument("--clips", nargs="*", help="subset of clip names")
+    ap.add_argument("--speed", default=None, help="override every clip's manifest speed (number or a/b, e.g. 1/0.6)")
     ap.add_argument("--roi-thresh", type=float, default=0.05, help="baseline: mask level defining the palettegen crop")
     ap.add_argument("--bayer-scale", type=int, default=2, help="baseline: paletteuse bayer_scale")
     ap.add_argument("--lossy-max", type=int, default=10000, help="baseline: largest gifsicle --lossy tried")
@@ -137,12 +129,13 @@ def main(argv=None, default_methods=("baseline", "prev", "ours")):
         if unknown:
             sys.exit(f"unknown clips: {sorted(unknown)}")
         clips = [c for c in clips if c["name"] in args.clips]
+    if args.speed is not None:
+        clips = [{**c, "speed": parse_speed(args.speed)} for c in clips]
 
     for method in args.methods:
         rows = []
         for clip in clips:
             rows += run_clip(method, clip, out, sorted(args.caps), args)
-        # Merge into summary.csv, replacing rows of the clips run now.
         summary = out / method / "summary.csv"
         done = {c["name"] for c in clips}
         kept = []
