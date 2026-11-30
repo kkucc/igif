@@ -1,96 +1,105 @@
 # igif
 
-Importance-guided video-to-GIF encoder (CUDA + C++17) built for 2Mb limit in Steam Workshop. Instead of spending palette entries and frame-diff bytes evenly across the whole screen, it reads a grayscale importance map `I(x, y, t) ∈ [0, 1]` and allocates palette precision, dithering, and temporal stability to the region of interest (weapon skin) while letting the background freeze cleanly.
+![CUDA](https://img.shields.io/badge/CUDA-13.5-76B900?logo=nvidia&logoColor=white)
+![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus&logoColor=white)
+![Platform](https://img.shields.io/badge/platform-Windows-0078D6?logo=windows&logoColor=white)
+![Status](https://img.shields.io/badge/status-WIP-orange)
+![License](https://img.shields.io/badge/license-MIT-green)
 
-## How it works
+Steam Workshop wants your preview GIF under 2 MB. Standard encoders spend most of that budget on the background behind your artwork. `igif` is a "importance"-gif, standard idea lets do more things on whats actually important using mask.
 
-1. **Unified input pipe:** `ffmpeg` merges the source clip and importance mask (`alphamerge`, explicit full-range normalization for YUV inputs) into a single raw RGBA stream. Masks can be a static PNG, PNG sequence, `DNxHR HQ` video, or a procedural feathered ellipse.
-2. **Deterministic global palette (CUDA):** Accumulates a 5-bit-per-channel (`32³`) weighted 3D histogram across all frames using fixed-point `uint64` atomics, followed by weighted median cut and GPU k-means (`255` colors + `1` reserved transparent index). An optional `--sampler alias` mode uses fixed-seed alias-table sampling from my CUDA path tracer.
-3. **ROI-gated dithering & temporal freeze (CUDA):** Applies 8×8 ordered Bayer dithering scaled by `I` (zero dither on the background) and compares incoming pixels against the **decoder's displayed canvas** rather than the raw source frame. Pixels within `tau(I)` stay frozen and emit as transparent in the frame diff, bounded by a 10-frame max staleness cap and full refreshes on `>= 30%` background motion to avoid trailing ghosts.
-4. **GIF89a writer (C++):** Custom LZW encoder outputting minimal per-frame bounding boxes with disposal method `1` and `NETSCAPE2.0` looping. Rate control runs bisection over `--quality` to land under the byte cap (`1 MB = 10⁶ B`).
+![baseline (top) vs igif (bottom), both 1.00 MB](docs/hero.gif)
 
-## Evaluation & metrics
+*Same clip, same 1.00 MB: tuned `ffmpeg` + `gifsicle` on top, igif below. Both panels are the exact decoded pixels of each GIF.*
 
-All methods (`baseline`, `prev`, `ours`) start from the exact same `636×358 @ 10 fps` (`1.0×` speed) reference frames, and all metrics are computed on the **decoded output GIF** rather than intermediate buffers:
+## the problem
 
-- **Masked SSIM:** Mean RGB SSIM inside `I > 0.5` (skin quality).
-- **Background SSIM:** Mean RGB SSIM inside `I < 0.1`.
-- **Flicker Δ:** Mean absolute frame-to-frame difference inside the mask minus the source's frame-to-frame difference (closer to `0` or negative means less artificial shimmer; large positive values mean dither/lossy boiling).
+`ffmpeg` → `gifsicle` treats every pixel equally. In a 3D showcase or gameplay preview, half of the 256-color palette and most of the frame-diff bytes go to walls, camera jitter, and the actual artwork gets banding or lossy streaks once you force it under 2 MB.
 
-Baselines:
-- `baseline`: `ffmpeg` `palettegen=stats_mode=diff` cropped to the ROI bbox + full-frame Bayer `paletteuse` + `gifsicle -O3 --lossy=N` (bisection up to `N=10000`).
-- `prev`: `unsharp=3:3:0.5`, 64-color `palettegen`, `bayer_scale=3`, `gifsicle -O3 --lossy=N`.
+But the background is like half the picture, and nobody opens a preview to admire the crates.
 
-## Ablation (1.9 MB target)
+## the idea
 
-Each step adds to the previous one (`over` = smallest achievable size exceeded the cap).
+You give igif the video plus a grayscale **importance mask**: white = the subject, gray = kinda matters (hands, props), black = who cares. Static PNG, PNG sequence, DNxHR video or a soft procedural ellipse all work. Then:
 
-| Clip | Step | Size | Masked SSIM | Bg SSIM | Flicker Δ |
-|---|---|---:|---:|---:|---:|
-| `F` | a) weighted palette | 1.47 MB | 0.890 | 0.881 | +0.018 |
-| `F` | b) + no bg dither | 1.45 MB | **0.897** | **0.955** | +0.018 |
-| `F` | c) + temporal freeze | 1.45 MB | 0.897 | 0.955 | +0.018 |
-| `F` | d) + bg blur | 1.28 MB | 0.893 | 0.732 | +0.010 |
-| `F` | e) + bg quantization | 1.26 MB | 0.891 | 0.704 | +0.007 |
-| `float` | a) weighted palette | 4.07 MB (over) | 0.863 | 0.855 | +0.025 |
-| `float` | b) + no bg dither | 3.87 MB (over) | 0.878 | 0.981 | +0.025 |
-| `float` | c0) freeze, no ghosting fixes | 1.898 MB | 0.884 | 0.965 | −0.024 |
-| `float` | c) freeze + ghosting fixes | 1.898 MB | **0.898** | **0.972** | **−0.135** |
-| `float` | d) + bg blur | 1.898 MB | 0.895 | 0.920 | −0.122 |
-| `float` | e) + bg quantization | 1.889 MB | 0.887 | 0.862 | −0.080 |
-| `shooy` | a) weighted palette | 4.95 MB (over) | 0.907 | 0.861 | −0.047 |
-| `shooy` | b) + no bg dither | 4.76 MB (over) | 0.914 | 0.967 | −0.045 |
-| `shooy` | c0) freeze, no ghosting fixes | 3.07 MB (over) | 0.912 | 0.813 | −0.664 |
-| `shooy` | c) freeze + ghosting fixes | 3.43 MB (over) | 0.920 | 0.849 | −0.508 |
-| `shooy` | d) + bg blur | 3.07 MB (over) | 0.917 | 0.724 | −0.709 |
-| `shooy` | e) + bg quantization | 3.10 MB (over) | 0.915 | 0.707 | −0.703 |
+ **the palette goes to the subject.** One global palette for the whole clip, from a GPU histogram weighted by the mask (integer atomics, so it's bit-identical every run). Most of the 255 colors (+1 transparent index) describe the subject, the background is leftovers.
 
-Key takeaways from the ablation:
-- **Dropping background dither** saves ~200 KB while improving *both* masked SSIM and background SSIM (`0.855 → 0.981` on `float`).
-- **Ghosting fixes matter:** on `float`, staleness limits and smooth `tau` falloff raise masked SSIM by `+0.015` and cut flicker (`−0.024 → −0.135`).
-- **Background blur and coarse quantization are off by default (`--blur 0 --bg-quant 1`).** At equal file size (`float`, 1.9 MB), blur cuts ~10–12% bytes but lowers both masked SSIM (`−0.003`) and background SSIM (`−0.052`), smearing shelf and UI details. Quantization degrades both further.
 
-![float ablation comparison](results/ablation/float_frames.png)
 
-## Results vs baselines (full-length clips)
+The GIF89a/LZW encoder is written from scratch, because the freeze has to know exactly what's on the decoder's screen, and because building gifsicle with MSVC sounded like a bad weekend.
 
-Cells report `Masked SSIM / Background SSIM / Flicker Δ`. `infeasible` notes the smallest achievable size in parentheses.
+## does it work?
 
-| Clip | Cap | `baseline` (ROI palette) | `prev` | `ours` |
-|---|---:|---|---|---|
-| `F` (3.2 s, 32 fr) | 1.0 MB | 0.742 / 0.714 / +0.52 | 0.880 / 0.886 / +0.37 *(0.97 MB)* | **0.905 / 0.946 / −0.13** |
-| `F` (3.2 s, 32 fr) | 1.5 MB | 0.836 / 0.835 / +0.03 | 0.880 *(0.97 MB)* | **0.897 / 0.955 / +0.02** *(1.45 MB)* |
-| `F` (3.2 s, 32 fr) | 1.9 MB | 0.838 / 0.836 / +0.02 | 0.880 *(0.97 MB)* | **0.897 / 0.955 / +0.02** *(1.45 MB)* |
-| `float` (9.9 s, 99 fr) | 1.0 MB | infeasible *(2.01 MB)* | infeasible *(1.18 MB)* | infeasible *(1.64 MB)* |
-| `float` (9.9 s, 99 fr) | 1.5 MB | infeasible | 0.587 / 0.532 / +6.02 | infeasible |
-| `float` (9.9 s, 99 fr) | 1.9 MB | infeasible | 0.716 / 0.616 / +3.27 | **0.898 / 0.972 / −0.14** |
-| `shooy` (4.9 s, 49 fr) | 1.0–1.5 MB | infeasible *(2.17 MB)* | infeasible *(1.59 MB)* | infeasible *(3.43 MB)* |
-| `shooy` (4.9 s, 49 fr) | 1.9 MB | infeasible | **0.755 / 0.759 / +1.73** | infeasible |
+Mostly yes. Test clips are three of my CS2 weapon skin previews (`F`, `float`, `shooy`). All methods get the exact same frames (636×358, 10 fps), and every metric is measured on the **decoded GIF**, not some internal buffer:
 
-Notes on current gaps:
-- Under `prev` rate control, pushing the 9.9 s `float` clip under 1.5–1.9 MB requires `--lossy=1398..3550`, producing severe temporal boiling (`+3.27` to `+6.02` flicker). `ours` preserves clean skin and background detail at 1.9 MB (`0.898` masked SSIM, `−0.14` flicker).
-- `shooy` currently bottoms out at 3.43 MB without lossy LZW because the temporary procedural ellipse covers ~44% of the frame during camera recoil. Tighter tracked masks from DaVinci Resolve and importance-weighted lossy LZW are next.
+- **masked SSIM**: quality inside the mask (higher = better)
+- **flicker Δ**: extra shimmer the GIF adds on the subject compared to the source (lower = better, big positive = boiling dither)
 
-## Build & usage
+Compared against:
+- **baseline**: a properly tuned `ffmpeg` (palette from the ROI crop, Bayer) + `gifsicle -O3 --lossy`, rate-controlled to the cap
+- **prev**: my old script, the one I actually used before this
 
-Requirements: Windows, MSVC (VS 2022), CUDA Toolkit (`nvcc`), CMake, `ffmpeg` on `PATH` (and `gifsicle` + Python `venv` for `eval/`).
+| clip | cap | baseline | prev (my old script) | **igif** |
+|---|---|---|---|---|
+| `F` (3.2 s) | 1.0 MB | 0.742 / +0.52 | 0.880 / +0.37 | **0.905 / −0.13** |
+| `float` (9.9 s) | 1.9 MB | doesn't fit | 0.716 / +3.27 | **0.898 / −0.14** |
+| `shooy` (4.9 s) | 1.9 MB | doesn't fit | 0.755 / +1.73 | doesn't fit yet (3.4 MB)  |
 
-```bash
+*(masked SSIM / flicker Δ, full tables and RD curves in [`results/`](results/))*
+
+On `F`, igif at 1 MB beats the tuned baseline at 1.9 MB (0.838) on the skin. On `float`, the old script only fits by cranking `--lossy` past 1300, and the skin boils, igif stays calm. `shooy` (shooting + camera recoil) is still too fat, that's what lossy LZW is for.
+
+| source | baseline (1.00 MB) | **igif (1.00 MB)** |
+|---|---|---|
+| ![source](docs/crop_source.png) | ![baseline](docs/crop_baseline.png) | ![igif](docs/crop_igif.png) |
+
+*`F`, frame 16, 3× nearest-neighbour zoom on the skin. Regenerate with `eval/make_docs.py --crop 150x120 --crop-at 285,155`.*
+
+### the blur
+
+Originally the plan was to blur the background into a pretty bokeh. I looked at the results, it looked weird, so I ran an ablation. Blur saves ~10% of bytes and makes both the background *and* the skin worse at equal size. The real wins are the weighted palette, no background dither and the freeze. So blur is off by default (`--blur` is still there if you like the look).
+
+## build & run
+
+Needs: Windows, MSVC (VS 2022), CUDA toolkit, CMake, `ffmpeg` on PATH, `gifsicle`. I'm on an RTX 30-series (`sm_86`).
+
+```powershell
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64
 cmake --build build --config Release
 ```
 
-Encode a clip to fit under 1.9 MB:
+Encode:
 
 ```bash
-./build/Release/igif.exe --video samples/F.mov --mask samples/F_mask.mov --target-mb 1.9 -o out.gif
+.\build\Release\igif.exe --video preview.mov --mask mask.mov --target-mb 1.9 -o preview.gif
 ```
 
-To reproduce the full benchmark and ablation:
+Evaluation:
 
 ```bash
-.venv/Scripts/python.exe eval/run_eval.py
-.venv/Scripts/python.exe eval/ablation.py
+python -m venv .venv
+.venv\Scripts\pip install -r eval/requirements.txt
+.venv\Scripts\python eval/selftest.py    # sanity checks
+.venv\Scripts\python eval/run_eval.py    # all methods, tables + plots → results/
 ```
 
 
+<!-- ### making a mask in DaVinci (free version)
+
+Power window around the subject + tracker on the Color page (or planar tracker in Fusion), feather the edges, make it a bit bigger than the subject. Export as **PNG sequence or DNxHR HQ** at the clip's exact resolution and fps. Not H.264, its compression blocks turn into noise in the mask. Make it on the original-speed timeline, igif will speed up video and mask together.
+
+## what's next
+
+- [ ] speed-up flag (because I couldn't make DaVinci speed things up properly, so my old script did `setpts=0.6` lol)
+- [ ] real tracked masks instead of the ellipse (it covers ~44% of the frame on `shooy`, way too generous)
+- [ ] importance-weighted lossy LZW: `gifsicle --lossy` uses one error threshold for the whole frame, igif will allow 0 error on the subject and a lot on the background
+- [ ] actually upload one to the Workshop and see what Steam does to it -->
+
+## honest notes
+
+ Masked SSIM doesn't see the background, so check the GIFs with your eyes too. That's literally how the blur thing got caught.
+
+
+## license
+
+[MIT](LICENSE)
