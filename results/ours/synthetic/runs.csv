@@ -1,0 +1,4 @@
+clip,method,cap_mb,cap_bytes,status,param,bytes,frames,src_width,src_height,width,height,fps,masked_ssim,bg_ssim,full_ssim,flicker_out,flicker_src,flicker_delta,roi_frac
+synthetic,ours,1,1000000,infeasible,0.000,1355623,80,1280,720,636,358,20,,,,,,,
+synthetic,ours,1.5,1500000,ok,1.000,1428232,80,1280,720,636,358,20,0.934930,0.966049,0.962722,16.551398,16.745115,-0.193716,0.110424
+synthetic,ours,1.9,1900000,ok,1.000,1428232,80,1280,720,636,358,20,0.934930,0.966049,0.962722,16.551398,16.745115,-0.193716,0.110424

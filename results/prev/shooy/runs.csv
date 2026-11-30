@@ -1,0 +1,5 @@
+clip,method,cap_mb,cap_bytes,status,param,bytes,frames,src_width,src_height,width,height,fps,masked_ssim,bg_ssim,full_ssim,flicker_out,flicker_src,flicker_delta,roi_frac
+shooy,prev,1,1000000,infeasible,10000,1590567,49,1920,1080,636,358,10,,,,,,,
+shooy,prev,1.5,1500000,infeasible,10000,1590567,49,1920,1080,636,358,10,,,,,,,
+shooy,prev,1.9,1900000,ok,6184,1898808,49,1920,1080,636,358,10,0.755053,0.758575,0.756780,18.099266,16.372171,1.727095,0.435855
+shooy,prev,fixed,,fixed,150,3165663,49,1920,1080,636,358,10,0.879605,0.859615,0.868220,17.271151,16.372171,0.898980,0.435855

@@ -1,0 +1,6 @@
+# Python 3.13 (scikit-image has no 3.15 wheels yet). Install: uv pip install --python .venv/Scripts/python.exe -r eval/requirements.txt
+numpy==2.5.5
+scikit-image==0.26.0
+scipy==1.18.1
+matplotlib==3.11.2
+pillow==13.0.0
