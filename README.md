@@ -10,7 +10,7 @@ Steam Workshop wants your preview GIF under 2 MB. Standard encoders spend most o
 
 ![baseline (top) vs igif (bottom), both 1.00 MB](docs/hero.gif)
 
-*Same clip, same 1.00 MB: tuned `ffmpeg` + `gifsicle` on top, igif below. Both panels are the exact decoded pixels of each GIF.*
+Figure 1. Rate-matched comparison at the 1.00 MB target budget (F, 636×358, 10 fps). Top: ROI-palette ffmpeg + gifsicle --lossy baseline. bottom: igif. Both panels show decoded frames directly from the final output GIFs.
 
 ## the problem
 
@@ -53,7 +53,7 @@ On `F`, igif at 1 MB beats the tuned baseline at 1.9 MB (0.838) on the skin. On 
 |---|---|---|
 | ![source](docs/crop_source.png) | ![baseline](docs/crop_baseline.png) | ![igif](docs/crop_igif.png) |
 
-*`F`, frame 16, 3× nearest-neighbour zoom on the skin. Regenerate with `eval/make_docs.py --crop 150x120 --crop-at 285,155`.*
+Figure 2.  lossy-compression artifacts in the baseline vs igif.
 
 ### the blur
 
@@ -95,7 +95,7 @@ Power window around the subject + tracker on the Color page (or planar tracker i
 - [ ] importance-weighted lossy LZW: `gifsicle --lossy` uses one error threshold for the whole frame, igif will allow 0 error on the subject and a lot on the background
 - [ ] actually upload one to the Workshop and see what Steam does to it -->
 
-## honest notes
+## notes
 
  Masked SSIM doesn't see the background, so check the GIFs with your eyes too. That's literally how the blur thing got caught.
 
