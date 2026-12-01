@@ -8,7 +8,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from scipy.ndimage import minimum_filter, uniform_filter
 
-from media import PipelineError, load_manifest, make_reference, probe, read_frames
+from media import PipelineError, load_manifest, make_reference, parse_speed, probe, read_frames
 
 STRIP = 16
 
@@ -134,15 +134,108 @@ def verify_hero(path, panels, W, H):
     return n_sub
 
 
-def pick_crop(src, mask, cw, ch):
-    g = src.astype(np.float64).mean(axis=2)
-    gy, gx = np.gradient(g)
-    energy = uniform_filter(gx * gx + gy * gy, size=(ch, cw), mode="constant")
-    inside = minimum_filter(mask, size=(ch, cw), mode="constant", cval=0) >= 230
-    if not inside.any():
-        raise PipelineError(f"no {cw}x{ch} window lies fully inside the mask; use a smaller --crop")
-    cy, cx = np.unravel_index(np.argmax(np.where(inside, energy, -1.0)), energy.shape)
+def diff_window(frames, cw, ch, mask=None):
+    st = np.stack([f[..., :3].astype(np.float32).mean(axis=2) for f in frames]).std(axis=0)
+    H, W = st.shape
+    score = uniform_filter(st, size=(ch, cw), mode="constant")
+    if mask is not None:
+        score = np.where(minimum_filter(mask, size=(ch, cw), mode="constant", cval=0) >= 230, score, -1.0)
+    valid = np.full_like(score, -2.0)
+    valid[ch // 2:H - ch + ch // 2 + 1, cw // 2:W - cw + cw // 2 + 1] = score[ch // 2:H - ch + ch // 2 + 1,
+                                                                          cw // 2:W - cw + cw // 2 + 1]
+    if valid.max() < 0:
+        raise PipelineError(f"no {cw}x{ch} window fits (inside the mask: {mask is not None})")
+    cy, cx = np.unravel_index(np.argmax(valid), valid.shape)
     return int(cx - cw // 2), int(cy - ch // 2)
+
+
+def parse_window(args, frames, mask=None):
+    cw, ch = (int(v) for v in args.crop.lower().split("x"))
+    H, W = frames[0].shape[:2]
+    if args.crop_at:
+        x0, y0 = (int(v) for v in args.crop_at.split(","))
+        if not (0 <= x0 <= W - cw and 0 <= y0 <= H - ch):
+            raise PipelineError(f"--crop-at {args.crop_at} with {cw}x{ch} leaves the {W}x{H} frame")
+    else:
+        x0, y0 = diff_window(frames, cw, ch, mask)
+    return x0, y0, cw, ch
+
+
+def zoomed(frame, win, zoom):
+    x0, y0, cw, ch = win
+    c = np.ascontiguousarray(frame[y0:y0 + ch, x0:x0 + cw, :3])
+    return Image.fromarray(c).resize((cw * zoom, ch * zoom), Image.NEAREST)
+
+
+def write_tiles(tiles, win, zoom, prefix):
+    src = tiles[0][1][..., :3].astype(np.float64)
+    x0, y0, cw, ch = win
+    for key, f in tiles:
+        img = zoomed(f, win, zoom)
+        path = prefix.with_name(f"{prefix.name}_{key}.png")
+        img.save(path)
+        mse = float(((f[y0:y0 + ch, x0:x0 + cw, :3].astype(np.float64) - src[y0:y0 + ch, x0:x0 + cw]) ** 2).mean())
+        psnr = "inf" if mse == 0 else f"{10 * np.log10(255 ** 2 / mse):.2f} dB"
+        print(f"wrote {path}: {img.width}x{img.height}, PSNR vs source {psnr}")
+
+
+def write_zoom_sheet(tiles, win, zoom, cols, path):
+    x0, y0, cw, ch = win
+    tw, th = cw * zoom, ch * zoom
+    rows = (len(tiles) + cols - 1) // cols
+    sheet = Image.new("RGB", (cols * tw, rows * (th + STRIP)), (0, 0, 0))
+    for i, (label, f) in enumerate(tiles):
+        x, y = (i % cols) * tw, (i // cols) * (th + STRIP)
+        sheet.paste(Image.fromarray(label_strip(label, tw, 255, 0)).convert("RGB"), (x, y))
+        sheet.paste(zoomed(f, win, zoom), (x, y + STRIP))
+    sheet.save(path)
+    print(f"wrote {path}: {sheet.width}x{sheet.height}, window x={x0} y={y0} {cw}x{ch}, x{zoom} nearest")
+
+
+def frames_at(gif, ref, t):
+    W, H = ref["width"], ref["height"]
+    frames = list(read_frames(gif, W, H, "rgb24"))
+    if len(frames) != ref["frames"]:
+        raise PipelineError(f"{gif}: {len(frames)} frames != reference {ref['frames']}")
+    return frames[t]
+
+
+def zoom_tiles(args, clip, ref):
+    W, H = ref["width"], ref["height"]
+    name = clip["name"]
+    src = list(read_frames(ref["path"], W, H, "rgba"))
+    tiles = []
+    if args.sheet == "ablation":
+        from ablation import VARIANTS, pick_frames
+        t = pick_frames(ref)[-1]
+        sizes = {}
+        with open(Path(args.results) / "ablation" / "ablation.csv", newline="") as f:
+            for r in csv.DictReader(f):
+                if r["clip"] == name:
+                    sizes[r["variant"]] = int(r["bytes"])
+        for key, label, _, _ in VARIANTS:
+            gif = Path(args.results) / "ablation" / name / f"{key}.gif"
+            tiles.append((f"{key}) {label}  {sizes[key] / 1e6:.2f} MB", frames_at(gif, ref, t)))
+        note = f"frame {t} (2 after the biggest background move)"
+    else:
+        from refresh_compare import VARIANT_SETS, motion_per_frame, top_moves
+        motion = motion_per_frame(ref, 12)
+        move = top_moves(motion, 1)[0]
+        t = min(move + 1, ref["frames"] - 1)
+        rows = {}
+        with open(Path(args.results) / args.sheet / "summary.csv", newline="") as f:
+            for r in csv.DictReader(f):
+                if r["clip"] == name:
+                    rows[(r["variant"], r["setting"])] = r
+        for key, label, _ in VARIANT_SETS[args.sheet]:
+            r = rows.get((key, f"{args.cap:g}"))
+            setting = f"{args.cap:g}" if r and r["status"] == "ok" else "q0"
+            r = rows[(key, setting)]
+            gif = Path(args.results) / args.sheet / name / f"{key}_{setting}.gif"
+            tag = f"{int(r['bytes']) / 1e6:.2f} MB" + ("" if setting != "q0" else " q0")
+            tiles.append((f"{key}) {label}  {tag}", frames_at(gif, ref, t)))
+        note = f"frame {t} (after the biggest camera move, frame {move}, bg moved {motion[move]:.0%})"
+    return [("source", src[t])] + tiles, note
 
 
 def summary_row(results, method, clip, cap):
@@ -175,26 +268,21 @@ def write_compare(args, clip, ref, out):
     W, H = ref["width"], ref["height"]
     src = list(read_frames(ref["path"], W, H, "rgba"))
     t = int(np.argmax([(f[..., 3] >= 128).sum() for f in src]))
-    ys, xs = np.nonzero(src[t][..., 3] >= 230)
-    zoom = 3
-    cw, ch = W // zoom, H // zoom
-    x0 = int(np.clip(round(xs.mean()) - cw // 2, 0, W - cw))
-    y0 = int(np.clip(round(ys.mean()) - ch // 2, 0, H - ch))
-    x1, y1 = x0 + cw, y0 + ch
     names = [("ours", "igif"), ("prev", "prev (old script)"), ("baseline", "ffmpeg + gifsicle")]
-    sheet = Image.new("RGB", (len(names) * W, 2 * H + STRIP), (0, 0, 0))
+    sheet = Image.new("RGB", (len(names) * W, H + STRIP), (0, 0, 0))
+    decoded = {}
     for col, (m, name) in enumerate(names):
         _, row, frames = load_method(args, clip, ref, m)
-        f = frames[t]
+        decoded[m] = frames[t]
         label = f"{name}   {int(row['bytes']) / 1e6:.2f} MB   masked SSIM {float(row['masked_ssim']):.3f}"
         sheet.paste(Image.fromarray(label_strip(label, W, 255, 0)).convert("RGB"), (col * W, 0))
-        sheet.paste(Image.fromarray(f), (col * W, STRIP))
-        crop = Image.fromarray(np.ascontiguousarray(f[y0:y1, x0:x1]))
-        crop = crop.resize(((x1 - x0) * zoom, (y1 - y0) * zoom), Image.NEAREST)
-        sheet.paste(crop, (col * W + (W - crop.width) // 2, STRIP + H + (H - crop.height) // 2))
+        sheet.paste(Image.fromarray(frames[t]), (col * W, STRIP))
     path = out / f"compare_{clip['name']}.png"
     sheet.save(path)
-    print(f"wrote {path}: frame {t} (largest mask area), crop x={x0}..{x1} y={y0}..{y1}, x{zoom} nearest")
+    print(f"wrote {path}: full frames, frame {t} (largest mask area)")
+    win = parse_window(args, list(decoded.values()), src[t][..., 3])
+    write_tiles([("source", src[t]), *decoded.items()], win, args.zoom, out / f"compare_{clip['name']}")
+    print(f"compare tiles: frame {t}, window x={win[0]} y={win[1]} {win[2]}x{win[3]}, x{args.zoom} nearest")
 
 
 def main():
@@ -208,14 +296,20 @@ def main():
     ap.add_argument("--crop-at", default=None, help="crop top-left X,Y (default: auto, most textured window in mask)")
     ap.add_argument("--zoom", type=int, default=3)
     ap.add_argument("--out", default="docs")
-    ap.add_argument("--mode", default="pair", choices=["pair", "hero", "crops", "compare"],
+    ap.add_argument("--mode", default="pair", choices=["pair", "hero", "crops", "compare", "zoom"],
                     help="pair: stacked baseline/igif hero + crops, hero: copy the igif GIF to hero.gif, "
-                         "crops: crops only, compare: igif / prev / baseline frame + weapon crop sheet")
+                         "crops: equal-size crop tiles, compare: igif / prev / baseline full-frame sheet + crop "
+                         "tiles, zoom: zoomed crop of a contact sheet (--sheet)")
+    ap.add_argument("--sheet", default="lzw", choices=["refresh", "lzw", "ablation"])
+    ap.add_argument("--cols", type=int, default=4, help="zoom: tiles per row")
+    ap.add_argument("--speed", default=None, help="override the manifest speed (ablation GIFs are 1.0x)")
     args = ap.parse_args()
 
     clip = next((c for c in load_manifest(args.manifest) if c["name"] == args.clip), None)
     if clip is None:
         raise PipelineError(f"clip {args.clip!r} not in {args.manifest}")
+    if args.speed is not None:
+        clip = {**clip, "speed": parse_speed(args.speed)}
     ref = make_reference(clip, Path(args.refs) / clip["name"])
     W, H, fps = ref["width"], ref["height"], ref["fps"]
     out = Path(args.out)
@@ -223,6 +317,12 @@ def main():
 
     if args.mode == "compare":
         write_compare(args, clip, ref, out)
+        return
+    if args.mode == "zoom":
+        tiles, note = zoom_tiles(args, clip, ref)
+        win = parse_window(args, [f for _, f in tiles[1:]])
+        print(f"zoom {args.sheet}/{clip['name']}: {note}")
+        write_zoom_sheet(tiles, win, args.zoom, args.cols, out / f"zoom_{args.sheet}_{clip['name']}.png")
         return
     if args.mode == "hero":
         gif, row, _ = load_method(args, clip, ref, "ours")
@@ -246,25 +346,12 @@ def main():
         n_sub = verify_hero(hero, panels, W, H)
         print(f"wrote {hero}: {W}x{hh}, {n_sub} sub-frames, {hero.stat().st_size:,d} B, every panel pixel-exact")
 
-    cw, ch = (int(v) for v in args.crop.lower().split("x"))
     t = ref["frames"] // 2
     src = next(f for i, f in enumerate(read_frames(ref["path"], W, H, "rgba")) if i == t)
-    if args.crop_at:
-        x0, y0 = (int(v) for v in args.crop_at.split(","))
-        if not (0 <= x0 <= W - cw and 0 <= y0 <= H - ch):
-            raise PipelineError(f"--crop-at {args.crop_at} with {cw}x{ch} leaves the {W}x{H} frame")
-    else:
-        x0, y0 = pick_crop(src[..., :3], src[..., 3], cw, ch)
-    win = (slice(y0, y0 + ch), slice(x0, x0 + cw))
-    crops = {"source": src[..., :3], "baseline": decoded["baseline"][t], "igif": decoded["ours"][t]}
-    ref_crop = src[..., :3][win].astype(np.float64)
-    for name, f in crops.items():
-        c = f[win]
-        p = out / f"crop_{name}.png"
-        Image.fromarray(np.ascontiguousarray(c)).resize((cw * args.zoom, ch * args.zoom), Image.NEAREST).save(p)
-        mse = float(((c.astype(np.float64) - ref_crop) ** 2).mean())
-        psnr = "inf" if mse == 0 else f"{10 * np.log10(255 ** 2 / mse):.2f} dB"
-        print(f"wrote {p}: frame {t}, window x={x0} y={y0} {cw}x{ch}, x{args.zoom} nearest; PSNR vs source {psnr}")
+    pair = [decoded["baseline"][t], decoded["ours"][t]]
+    win = parse_window(args, pair, src[..., 3])
+    write_tiles([("source", src), ("baseline", pair[0]), ("igif", pair[1])], win, args.zoom, out / "crop")
+    print(f"crops: frame {t}, window x={win[0]} y={win[1]} {win[2]}x{win[3]}, x{args.zoom} nearest")
 
 
 if __name__ == "__main__":

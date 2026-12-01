@@ -20,9 +20,9 @@ But the background is like half the picture, and nobody opens a preview to admir
 
 | source | baseline (1.00 MB) | **igif (1.00 MB)** |
 |---|---|---|
-| ![source](docs/crop_source.png) | ![baseline](docs/crop_baseline.png) | ![igif](docs/crop_igif.png) |
+| <img src="docs/crop_source.png" width="258" alt="source"> | <img src="docs/crop_baseline.png" width="258" alt="baseline"> | <img src="docs/crop_igif.png" width="258" alt="igif"> |
 
-Figure 2.  lossy-compression artifacts in the baseline vs igif.
+Figure 2.  lossy-compression artifacts in the baseline vs igif. `F` at 1.0 MB, frame 9, crop window x=317 y=183, 86×64 px, 3× nearest neighbour.
 ## the idea
 
 You give igif the video plus a grayscale **importance mask**: white = the subject, gray = kinda matters (hands, props), black = who cares. Static PNG, PNG sequence, DNxHR video or a soft procedural ellipse all work. Then:
@@ -62,21 +62,25 @@ On `F`, igif at 1 MB beats the tuned baseline at 1.9 MB (0.838) on the skin. On 
 
 At normal speed (1.0×, the stress test, clips ~1.7× longer) igif still fits `F` at every cap and `float` at 1.9 MB, `shooy` doesn't fit for igif at all (2.14 MB), only my old script gets it under 1.9 MB.
 
-![igif vs prev vs baseline, shooy, 1.9 MB](docs/compare_shooy.png)
+| source | **igif (1.90 MB)** | prev (1.90 MB) | baseline (1.90 MB) |
+|---|---|---|---|
+| <img src="docs/compare_shooy_source.png" width="198" alt="source"> | <img src="docs/compare_shooy_ours.png" width="198" alt="igif"> | <img src="docs/compare_shooy_prev.png" width="198" alt="prev"> | <img src="docs/compare_shooy_baseline.png" width="198" alt="baseline"> |
 
-Figure 3. Same frame of `shooy` (frame 20) from the three 1.9 MB GIFs: igif (1,898,236 B), prev (1,899,918 B), ffmpeg + gifsicle (1,899,936 B). Bottom row: the weapon, 3× zoom, nearest neighbour.
+Figure 3. Same frame of `shooy` (frame 20) from the three 1.9 MB GIFs: igif (1,898,236 B), prev (1,899,918 B), ffmpeg + gifsicle (1,899,936 B). Crop window x=315 y=164, 66×50 px (the weapon), 3× nearest neighbour. [Full frames](docs/compare_shooy.png).
 
 
 
 ### the blur
 
-Originally the plan was to blur the background into a pretty bokeh. I looked at the results, it looked weird, so I ran an ablation. Blur saves ~10% of bytes and makes both the background *and* the skin worse at equal size. The real wins are the weighted palette, no background dither and the freeze. So blur is off by default (`--blur` is still there if you like the look).
+Originally the plan was to blur the background into a pretty bokeh. I looked at the results, it looked weird, so I ran an ablation. Blur saves ~10% of bytes and makes both the background and the art worse at equal size. The real wins are the weighted palette, no background dither and the freeze. So blur is off by default (`--blur` is still there if you like the look).
 
 ### lossy LZW
 
-`gifsicle --lossy` uses one error threshold for the whole frame. igif's LZW encoder can also swap a pixel for a different palette index when that lets the current string run longer, but only if what the decoder ends up showing stays close to the intended frame. Close means: 0 on the subject (the skin always gets the exact pixels), up to half the freeze tolerance on the background, and the same quality knob scales both. The encoder tracks what's on the decoder's screen after every swap, so errors don't pile up.
+GIF compresses by remembering runs of pixels it has already seen: the longer the run matches, the fewer bytes. Lossy LZW cheats a little. If the next pixel would break the run, but a nearly identical(67 is in but we have 68) color would keep it going, use that(67) color instead.
 
-Honest accounting: on a single frame it saves 24–43%. Over a whole clip it's less, the smallest file igif can make drops 10% (`F`), 19% (`float`), 27% (`shooy`). And part of that isn't the LZW at all. I also changed the stale rule: a background pixel within the LZW tolerance now counts as up to date instead of being re-sent every 10 frames. On `float`, just switching the 10-frame refresh off gets about the same size (1.24 vs 1.27 MB). The skin doesn't care either way, the background pays: at the lowest quality its SSIM drops to ~0.82, but under a real cap the saved bytes buy a higher quality setting.
+`gifsicle --lossy` cheats the same amount everywhere. igif reads the mask: zero cheating on the art, some on the background. It also remembers what's actually on screen after every swap, so small errors don't pile up.
+
+Tests: on a single frame it saves 24–43%. Over a whole clip it's less, the smallest file igif can make drops 10% (`F`), 19% (`float`), 27% (`shooy`). And part of that isn't the LZW at all. Also a background pixel within the LZW tolerance now counts as up to date instead of being re-sent every 10 frames. On `float`, just switching the 10-frame refresh off gets about the same size (1.24 vs 1.27 MB). The skin doesn't care either way, but the background at the lowest quality its SSIM drops to ~0.82, but under a real cap the saved bytes buy a higher quality setting.
 
 ## build & run
 

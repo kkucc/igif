@@ -50,7 +50,9 @@ Key takeaways from the ablation:
 - **Ghosting fixes matter:** on `float`, staleness limits and smooth `tau` falloff raise masked SSIM by `+0.015` and cut flicker (`−0.024 → −0.135`).
 - **Background blur and coarse quantization are off by default (`--blur 0 --bg-quant 1`).** At equal file size (`float`, 1.9 MB), blur cuts ~10–12% bytes but lowers both masked SSIM (`−0.003`) and background SSIM (`−0.052`), smearing shelf and UI details. Quantization degrades both further.
 
-![float ablation comparison](results/ablation/float_frames.png)
+![float ablation comparison, zoomed](docs/zoom_ablation_float.png)
+
+`float` frame 49 at 1.0× (2 frames after the biggest background move), crop window x=270 y=6, 72×54 px, 3× nearest-neighbour zoom. One tile per ablation step, sizes on the tiles. [Full contact sheet](results/ablation/float_frames.png).
 
 ## Results vs baselines (full-length clips)
 
@@ -81,17 +83,19 @@ The two GIFs together use 507 colours per frame, so a single-palette side-by-sid
 
 | source | baseline (1.00 MB) | **igif (1.00 MB)** |
 |---|---|---|
-| ![source](docs/crop_source.png) | ![baseline](docs/crop_baseline.png) | ![igif](docs/crop_igif.png) |
+| <img src="docs/crop_source.png" width="258" alt="source"> | <img src="docs/crop_baseline.png" width="258" alt="baseline"> | <img src="docs/crop_igif.png" width="258" alt="igif"> |
 
 Figure 2. lossy-compression artifacts in the baseline vs igif.
 
-`F`, frame 16, window 150×120 at (285, 155), 3× nearest-neighbour zoom. PSNR of the crop vs source: baseline 30.15 dB, igif 35.37 dB. Same run as Figure 1.
+`F` at 1.0 MB, frame 9, crop window x=317 y=183, 86×64 px, 3× nearest-neighbour zoom, all three tiles 258×192 px. PSNR of the crop vs source: baseline 32.28 dB, igif 34.67 dB. From the Exp 4 runs (speed 1/0.6). The first version of this figure was `F` at 1.0×, frame 16, window 150×120 at (285, 155), PSNR baseline 30.15 dB, igif 35.37 dB.
 
-Note (2026-12-01): the files behind Figures 1 and 2 were replaced for the README, so the two captions above describe the old files. `docs/hero.gif` is now the plain igif output for `shooy` at 1.9 MB from Exp 4 (1,898,236 B, quality 0.594). `docs/crop_*.png` are now `F` at 1.0 MB, speed 1/0.6, Exp 4 runs, frame 9, same window. PSNR of the crop vs source: baseline 32.56 dB, igif 35.04 dB.
+Note (2026-12-01): the file behind Figure 1 was replaced for the README, so the Figure 1 caption above describes the old file. `docs/hero.gif` is now the plain igif output for `shooy` at 1.9 MB from Exp 4 (1,898,236 B, quality 0.594).
 
-![igif vs prev vs baseline, shooy, 1.9 MB](docs/compare_shooy.png)
+| source | **igif (1.90 MB)** | prev (1.90 MB) | baseline (1.90 MB) |
+|---|---|---|---|
+| <img src="docs/compare_shooy_source.png" width="198" alt="source"> | <img src="docs/compare_shooy_ours.png" width="198" alt="igif"> | <img src="docs/compare_shooy_prev.png" width="198" alt="prev"> | <img src="docs/compare_shooy_baseline.png" width="198" alt="baseline"> |
 
-Figure 12. `shooy` frame 20 (the frame with the largest mask area) from the three 1.9 MB GIFs of Exp 4: igif (1,898,236 B), prev (1,899,918 B), ffmpeg + gifsicle (1,899,936 B). Bottom row: 212×119 window centred on the weapon, 3× nearest-neighbour zoom.
+Figure 12. `shooy` frame 20 (the frame with the largest mask area) from the three 1.9 MB GIFs of Exp 4: igif (1,898,236 B), prev (1,899,918 B), ffmpeg + gifsicle (1,899,936 B). Crop window x=315 y=164, 66×50 px (the weapon), 3× nearest-neighbour zoom, all tiles 198×150 px. PSNR of the crop vs source: igif 35.21 dB, prev 27.50 dB, baseline 29.61 dB. [Full frames](docs/compare_shooy.png).
 
 ## Experiment log
 
@@ -236,9 +240,9 @@ What this shows:
 - Per-pixel misses 1.9 MB on `shooy` by 45 KB.
 - `prev` on `shooy` at 1.9 MB for reference: 0.881 / 0.860 / +1.45.
 
-![shooy frames at the biggest camera moves](results/refresh/shooy_moves.png)
+![shooy right after the biggest camera move, refresh variants, zoomed](docs/zoom_refresh_shooy.png)
 
-Figure 7. `shooy`, frames at the three biggest camera moves (frames 2, 8 and 14, where 41–48% of the background moved) and the frame right after each. Columns: source, a) whole-frame, b) off, c) per-pixel. Each tile is the 1.9 MB result, or the quality-0 result where that variant does not fit (written on the tile). The same sheets for `F` and `float` are in `results/refresh/`, they only show that the variants are identical there.
+Figure 7. `shooy` frame 9, right after the biggest camera move (frame 8, 48% of the background moved). Crop window x=141 y=288, 72×54 px, 3× nearest-neighbour zoom. Columns: source, a) whole-frame, b) off, c) per-pixel. Each tile is the 1.9 MB result, or the quality-0 result where that variant does not fit (`q0` on the tile). [Full contact sheet](results/refresh/shooy_moves.png) with all three big moves (frames 2, 8 and 14) and the frame after each. The `F` and `float` sheets only show that the variants are identical there and are not kept in git.
 
 **Open after Exp 3.**
 - Judge ghosting by eye in Figure 7.
@@ -313,9 +317,9 @@ Figure 9. `float` at speed 1/0.6 with lossy LZW.
 
 Figure 10. `shooy` (tracked mask) at speed 1/0.6 with lossy LZW.
 
-![shooy frames, lossless vs lossy LZW](results/lzw/shooy_moves.png)
+![shooy right after the biggest camera move, lossless vs lossy LZW, zoomed](docs/zoom_lzw_shooy.png)
 
-Figure 11. `shooy`, frames at the three biggest camera moves and the frame after each. Columns: source, lossless LZW, lossy LZW. Each tile is the 1.9 MB result, or quality 0 where it does not fit (written on the tile).
+Figure 11. `shooy` frame 9, right after the biggest camera move (frame 8). Crop window x=181 y=269, 96×72 px, 3× nearest-neighbour zoom. Columns: source, lossless LZW, lossy LZW. Each tile is the 1.9 MB result, or quality 0 where it does not fit (`q0` on the tile). [Full contact sheet](results/lzw/shooy_moves.png) with all three big moves and the frame after each.
 
 Note: Figures 3, 4 and 6 point to the same plot files as Figures 8, 9 and 10, so they now show the Exp 4 curves too. The Exp 1 and Exp 2 numbers are in the tables above.
 
