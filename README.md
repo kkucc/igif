@@ -14,8 +14,8 @@ Figure 1. igif output for `shooy` at the 1.9 MB target.
 
 | | tree | truck and houses | gun |
 |---|---|---|---|
-| my Steam GIF (1.89 MB) | <img src="docs/regions_shooy_tree_extra.png" width="240" alt="tree, Steam GIF"> | <img src="docs/regions_shooy_truck_extra.png" width="240" alt="truck, Steam GIF"> | <img src="docs/regions_shooy_gun_extra.png" width="240" alt="gun, Steam GIF"> |
-| **igif (1.90 MB)** | <img src="docs/regions_shooy_tree_ours.png" width="240" alt="tree, igif"> | <img src="docs/regions_shooy_truck_ours.png" width="240" alt="truck, igif"> | <img src="docs/regions_shooy_gun_ours.png" width="240" alt="gun, igif"> |
+| Steam GIF (1.89 MB) | <img src="docs/regions_shooy_tree_extra.png" width="240" alt="tree, Steam GIF"> | <img src="docs/regions_shooy_truck_extra.png" width="240" alt="truck, Steam GIF"> | <img src="docs/regions_shooy_gun_extra.png" width="240" alt="gun, Steam GIF"> |
+| igif (1.90 MB) | <img src="docs/regions_shooy_tree_ours.png" width="240" alt="tree, igif"> | <img src="docs/regions_shooy_truck_ours.png" width="240" alt="truck, igif"> | <img src="docs/regions_shooy_gun_ours.png" width="240" alt="gun, igif"> |
 
 Figure 2. My old Steam GIF vs igif, `shooy`.
 
@@ -41,7 +41,7 @@ You give igif the video plus a grayscale **importance mask**: white = the subjec
 
 
 
-The GIF89a/LZW encoder is written from scratch, because the freeze has to know exactly what's on the decoder's screen, and because building gifsicle with MSVC sounded like a bad weekend.
+The GIF89a/LZW encoder is written from scratch, because the freeze has to know exactly what's on the decoder's screen, and because building gifsicle with MSVC sounded bad
 
 
 ## does it work?
