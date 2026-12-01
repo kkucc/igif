@@ -44,7 +44,7 @@ def style_axis(ax, ylabel):
     ax.set_ylabel(ylabel, color=TEXT2, fontsize=9)
 
 
-def plot_clip(clip, rows, out_dir):
+def plot_clip(clip, rows, out_dir, prefix=""):
     from matplotlib.lines import Line2D
 
     methods = sorted({r["method"] for r in rows},
@@ -109,26 +109,29 @@ def plot_clip(clip, rows, out_dir):
     fig.legend(handles=handles, loc="upper left", bbox_to_anchor=(0.01, 0.95), ncol=len(handles), frameon=False,
                fontsize=8.5, labelcolor=TEXT)
     fig.subplots_adjust(left=0.08, right=0.98, top=0.82, bottom=0.12, wspace=0.25)
-    out = Path(out_dir) / f"{clip}_rd.png"
+    out = Path(out_dir) / f"{prefix}{clip}_rd.png"
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, facecolor=SURFACE)
     plt.close(fig)
     return out
 
 
-def plot_all(results, out_dir):
+def plot_all(results, out_dir, prefix="", clips=None):
     by_clip = defaultdict(list)
     for r in load(results):
-        by_clip[r["clip"]].append(r)
-    return [plot_clip(c, rows, out_dir) for c, rows in sorted(by_clip.items())]
+        if clips is None or r["clip"] in clips:
+            by_clip[r["clip"]].append(r)
+    return [plot_clip(c, rows, out_dir, prefix) for c, rows in sorted(by_clip.items())]
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--results", default="results")
     ap.add_argument("--out", default="results/plots")
+    ap.add_argument("--prefix", default="", help="file name prefix, e.g. exp4_ (versioned figures for papper.md)")
+    ap.add_argument("--clips", nargs="*", default=None)
     args = ap.parse_args()
-    for p in plot_all(args.results, args.out):
+    for p in plot_all(args.results, args.out, args.prefix, args.clips):
         print(f"wrote {p}")
 
 

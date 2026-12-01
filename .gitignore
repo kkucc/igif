@@ -4,6 +4,7 @@ __pycache__/
 *.log
 *.pyc
 *.pkl
+*.pdf
 results/**/refs/
 results/selftest/
 results/**/work/
@@ -24,6 +25,8 @@ results/refresh/F_moves.png
 results/refresh/float_moves.png
 results/lzw/F_moves.png
 results/lzw/float_moves.png
+results/ablation_exp5/F_*.png
+results/ablation_exp5/float_*.png
 
 # Source clips and GIF exports are not versioned (see samples/README.md).
 samples/*.mov

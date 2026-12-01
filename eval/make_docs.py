@@ -200,6 +200,10 @@ def frames_at(gif, ref, t):
     return frames[t]
 
 
+def sheet_dir(args):
+    return Path(args.sheet_dir) if args.sheet_dir else Path(args.results) / args.sheet
+
+
 def zoom_tiles(args, clip, ref):
     W, H = ref["width"], ref["height"]
     name = clip["name"]
@@ -209,12 +213,12 @@ def zoom_tiles(args, clip, ref):
         from ablation import VARIANTS, pick_frames
         t = pick_frames(ref)[-1]
         sizes = {}
-        with open(Path(args.results) / "ablation" / "ablation.csv", newline="") as f:
+        with open(sheet_dir(args) / "ablation.csv", newline="") as f:
             for r in csv.DictReader(f):
                 if r["clip"] == name:
                     sizes[r["variant"]] = int(r["bytes"])
         for key, label, _, _ in VARIANTS:
-            gif = Path(args.results) / "ablation" / name / f"{key}.gif"
+            gif = sheet_dir(args) / name / f"{key}.gif"
             tiles.append((f"{key}) {label}  {sizes[key] / 1e6:.2f} MB", frames_at(gif, ref, t)))
         note = f"frame {t} (2 after the biggest background move)"
     else:
@@ -223,7 +227,7 @@ def zoom_tiles(args, clip, ref):
         move = top_moves(motion, 1)[0]
         t = min(move + 1, ref["frames"] - 1)
         rows = {}
-        with open(Path(args.results) / args.sheet / "summary.csv", newline="") as f:
+        with open(sheet_dir(args) / "summary.csv", newline="") as f:
             for r in csv.DictReader(f):
                 if r["clip"] == name:
                     rows[(r["variant"], r["setting"])] = r
@@ -231,7 +235,7 @@ def zoom_tiles(args, clip, ref):
             r = rows.get((key, f"{args.cap:g}"))
             setting = f"{args.cap:g}" if r and r["status"] == "ok" else "q0"
             r = rows[(key, setting)]
-            gif = Path(args.results) / args.sheet / name / f"{key}_{setting}.gif"
+            gif = sheet_dir(args) / name / f"{key}_{setting}.gif"
             tag = f"{int(r['bytes']) / 1e6:.2f} MB" + ("" if setting != "q0" else " q0")
             tiles.append((f"{key}) {label}  {tag}", frames_at(gif, ref, t)))
         note = f"frame {t} (after the biggest camera move, frame {move}, bg moved {motion[move]:.0%})"
@@ -262,6 +266,34 @@ def load_method(args, clip, ref, m):
         raise PipelineError(f"{gif}: {len(frames)} frames != reference {ref['frames']}")
     print(f"  {m:8s} {gif}  {int(row['bytes']):,d} B  {len(frames)} frames")
     return gif, row, frames
+
+
+def nearest_frame(gif, target, W, H):
+    best, best_i, best_f = None, -1, None
+    for i, f in enumerate(read_frames(gif, W, H, "rgb24")):
+        mse = float(((f.astype(np.float32) - target[..., :3].astype(np.float32)) ** 2).mean())
+        if best is None or mse < best:
+            best, best_i, best_f = mse, i, f
+    return best_i, best_f
+
+
+def write_regions(args, clip, ref, out):
+    W, H = ref["width"], ref["height"]
+    src = list(read_frames(ref["path"], W, H, "rgba"))
+    t = args.frame
+    _, row, frames = load_method(args, clip, ref, "ours")
+    k, extra = nearest_frame(args.extra_gif, src[t], W, H)
+    print(f"  extra {args.extra_gif}: nearest frame {k} to reference frame {t}")
+    cw, ch = (int(v) for v in args.crop.lower().split("x"))
+    for spec in args.regions.split(";"):
+        name, xy = spec.split(":")
+        x0, y0 = (int(v) for v in xy.split(","))
+        if not (0 <= x0 <= W - cw and 0 <= y0 <= H - ch):
+            raise PipelineError(f"region {name} {x0},{y0} {cw}x{ch} leaves the {W}x{H} frame")
+        for key, f in (("extra", extra), ("ours", frames[t])):
+            path = out / f"regions_{clip['name']}_{name}_{key}.png"
+            zoomed(f, (x0, y0, cw, ch), args.zoom).save(path)
+        print(f"wrote regions_{clip['name']}_{name}_{{extra,ours}}.png: window x={x0} y={y0} {cw}x{ch}, x{args.zoom}")
 
 
 def write_compare(args, clip, ref, out):
@@ -296,12 +328,17 @@ def main():
     ap.add_argument("--crop-at", default=None, help="crop top-left X,Y (default: auto, most textured window in mask)")
     ap.add_argument("--zoom", type=int, default=3)
     ap.add_argument("--out", default="docs")
-    ap.add_argument("--mode", default="pair", choices=["pair", "hero", "crops", "compare", "zoom"],
+    ap.add_argument("--mode", default="pair", choices=["pair", "hero", "crops", "compare", "zoom", "regions"],
                     help="pair: stacked baseline/igif hero + crops, hero: copy the igif GIF to hero.gif, "
                          "crops: equal-size crop tiles, compare: igif / prev / baseline full-frame sheet + crop "
                          "tiles, zoom: zoomed crop of a contact sheet (--sheet)")
     ap.add_argument("--sheet", default="lzw", choices=["refresh", "lzw", "ablation"])
     ap.add_argument("--cols", type=int, default=4, help="zoom: tiles per row")
+    ap.add_argument("--sheet-dir", default=None, help="zoom: results folder of the sheet (default results/<sheet>)")
+    ap.add_argument("--name", default=None, help="output file name (zoom: zoom_<sheet>_<clip>.png, pair: hero.gif)")
+    ap.add_argument("--extra-gif", default=None, help="regions: GIF compared with igif (nearest frame by MSE)")
+    ap.add_argument("--regions", default=None, help="regions: name:X,Y;name:X,Y (top-left of each --crop window)")
+    ap.add_argument("--frame", type=int, default=0, help="regions: reference frame")
     ap.add_argument("--speed", default=None, help="override the manifest speed (ablation GIFs are 1.0x)")
     args = ap.parse_args()
 
@@ -318,11 +355,14 @@ def main():
     if args.mode == "compare":
         write_compare(args, clip, ref, out)
         return
+    if args.mode == "regions":
+        write_regions(args, clip, ref, out)
+        return
     if args.mode == "zoom":
         tiles, note = zoom_tiles(args, clip, ref)
         win = parse_window(args, [f for _, f in tiles[1:]])
         print(f"zoom {args.sheet}/{clip['name']}: {note}")
-        write_zoom_sheet(tiles, win, args.zoom, args.cols, out / f"zoom_{args.sheet}_{clip['name']}.png")
+        write_zoom_sheet(tiles, win, args.zoom, args.cols, out / (args.name or f"zoom_{args.sheet}_{clip['name']}.png"))
         return
     if args.mode == "hero":
         gif, row, _ = load_method(args, clip, ref, "ours")
@@ -341,7 +381,7 @@ def main():
         panels.append((label, frames))
 
     if args.mode == "pair":
-        hero = out / "hero.gif"
+        hero = out / (args.name or "hero.gif")
         hh = write_hero(hero, panels, W, H, fps)
         n_sub = verify_hero(hero, panels, W, H)
         print(f"wrote {hero}: {W}x{hh}, {n_sub} sub-frames, {hero.stat().st_size:,d} B, every panel pixel-exact")

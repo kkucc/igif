@@ -1,0 +1,11 @@
+{
+  "defaults": { "width": 636, "fps": 10 },
+  "clips": [
+    {
+      "name": "shooy",
+      "video": "../../samples/shooy.mov",
+      "speed": "1/0.6",
+      "mask": { "type": "video", "path": "../../samples/shooy_mask.mov" }
+    }
+  ]
+}

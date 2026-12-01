@@ -13,11 +13,13 @@ from ours import check_loader_parity, clip_args, igif_exe, parse_result, run_igi
 
 NO_SIMPLIFY = ["--blur", "0", "--bg-quant", "1"]
 NO_FIXES = ["--tau-gamma", "1", "--max-stale", "0", "--refresh", "off"]
+LOSSLESS = ["--lzw-scale", "0"]
 VARIANTS = [
     ("a", "weighted palette", ["--dither-mode", "uniform", "--tau-bg", "0", "--tau-roi", "0", *NO_SIMPLIFY], False),
     ("b", "+ no bg dither", ["--tau-bg", "0", "--tau-roi", "0", *NO_SIMPLIFY], False),
-    ("c0", "+ freeze (no fixes)", [*NO_SIMPLIFY, *NO_FIXES], True),
-    ("c", "+ freeze (fixed)", NO_SIMPLIFY, True),
+    ("c0", "+ freeze (no fixes)", [*NO_SIMPLIFY, *NO_FIXES, *LOSSLESS], True),
+    ("c", "+ freeze (fixed)", [*NO_SIMPLIFY, *LOSSLESS], True),
+    ("l", "+ lossy LZW", NO_SIMPLIFY, True),
     ("d", "+ bg blur", ["--blur", "2", "--bg-quant", "1"], True),
     ("e", "+ bg quantisation", ["--blur", "2", "--bg-quant", "12"], True),
 ]

@@ -10,8 +10,18 @@ Steam Workshop wants your preview GIF under 2 MB. Standard encoders spend most o
 
 ![igif output, shooy, 1.9 MB](docs/hero.gif)
 
-Figure 1. igif output for `shooy` at the 1.9 MB target: 1,898,236 bytes, default settings (rate control picked quality 0.594), speed 1/0.6, 636×358, 10 fps, 29 frames, hand-tracked DaVinci mask. This is the GIF file itself, not a re-encode.
+Figure 1. igif output for `shooy` at the 1.9 MB target.
 
+| | tree | truck and houses | gun |
+|---|---|---|---|
+| my Steam GIF (1.89 MB) | <img src="docs/regions_shooy_tree_extra.png" width="240" alt="tree, Steam GIF"> | <img src="docs/regions_shooy_truck_extra.png" width="240" alt="truck, Steam GIF"> | <img src="docs/regions_shooy_gun_extra.png" width="240" alt="gun, Steam GIF"> |
+| **igif (1.90 MB)** | <img src="docs/regions_shooy_tree_ours.png" width="240" alt="tree, igif"> | <img src="docs/regions_shooy_truck_ours.png" width="240" alt="truck, igif"> | <img src="docs/regions_shooy_gun_ours.png" width="240" alt="gun, igif"> |
+
+Figure 2. My old Steam GIF vs igif, `shooy`.
+
+![igif output](docs/exp4_F_1MB_pair.gif)
+
+Figure 3. Rate-matched comparison at the 1.00 MB target budget. Top: ROI-palette ffmpeg + gifsicle --lossy baseline. bottom: igif. Both panels show decoded frames directly from the final output GIFs.
 ## the problem
 
 `ffmpeg` → `gifsicle` treats every pixel equally. In a 3D showcase or gameplay preview, half of the 256-color palette and most of the frame-diff bytes go to walls, camera jitter, and the actual artwork gets banding or lossy streaks once you force it under 2 MB.
@@ -22,7 +32,7 @@ But the background is like half the picture, and nobody opens a preview to admir
 |---|---|---|
 | <img src="docs/crop_source.png" width="258" alt="source"> | <img src="docs/crop_baseline.png" width="258" alt="baseline"> | <img src="docs/crop_igif.png" width="258" alt="igif"> |
 
-Figure 2.  lossy-compression artifacts in the baseline vs igif. `F` at 1.0 MB, frame 9, crop window x=317 y=183, 86×64 px, 3× nearest neighbour.
+Figure 4.  lossy-compression artifacts in the baseline vs igif. `F` at 1.0 MB, frame 9, crop window x=317 y=183, 86×64 px, 3× nearest neighbour.
 ## the idea
 
 You give igif the video plus a grayscale **importance mask**: white = the subject, gray = kinda matters (hands, props), black = who cares. Static PNG, PNG sequence, DNxHR video or a soft procedural ellipse all work. Then:
@@ -32,6 +42,7 @@ You give igif the video plus a grayscale **importance mask**: white = the subjec
 
 
 The GIF89a/LZW encoder is written from scratch, because the freeze has to know exactly what's on the decoder's screen, and because building gifsicle with MSVC sounded like a bad weekend.
+
 
 ## does it work?
 
@@ -66,7 +77,7 @@ At normal speed (1.0×, the stress test, clips ~1.7× longer) igif still fits `F
 |---|---|---|---|
 | <img src="docs/compare_shooy_source.png" width="198" alt="source"> | <img src="docs/compare_shooy_ours.png" width="198" alt="igif"> | <img src="docs/compare_shooy_prev.png" width="198" alt="prev"> | <img src="docs/compare_shooy_baseline.png" width="198" alt="baseline"> |
 
-Figure 3. Same frame of `shooy` (frame 20) from the three 1.9 MB GIFs: igif (1,898,236 B), prev (1,899,918 B), ffmpeg + gifsicle (1,899,936 B). Crop window x=315 y=164, 66×50 px (the weapon), 3× nearest neighbour. [Full frames](docs/compare_shooy.png).
+Figure 5. Same frame of `shooy` (frame 20) from the three 1.9 MB GIFs: igif (1,898,236 B), prev (1,899,918 B), ffmpeg + gifsicle (1,899,936 B). Crop window x=315 y=164, 66×50 px (the weapon), 3× nearest neighbour. [Full frames](docs/compare_shooy.png).
 
 
 
@@ -77,6 +88,10 @@ Originally the plan was to blur the background into a pretty bokeh. I looked at 
 ### lossy LZW
 
 GIF compresses by remembering runs of pixels it has already seen: the longer the run matches, the fewer bytes. Lossy LZW cheats a little. If the next pixel would break the run, but a nearly identical(67 is in but we have 68) color would keep it going, use that(67) color instead.
+
+![shooy ablation under the current defaults, zoomed](docs/exp5_zoom_ablation_shooy.png)
+
+Figure 6. `shooy` frame 14 (2 frames after the biggest background move), crop window x=74 y=171, 72×54 px, 3× nearest-neighbour zoom. One tile per step, sizes on the tiles (steps over 1.9 MB show their smallest file). [Full contact sheet](results/ablation_exp5/shooy_frames.png).
 
 `gifsicle --lossy` cheats the same amount everywhere. igif reads the mask: zero cheating on the art, some on the background. It also remembers what's actually on screen after every swap, so small errors don't pile up.
 
@@ -94,7 +109,7 @@ cmake --build build --config Release
 Encode:
 
 ```bash
-.\build\Release\igif.exe --video preview.mov --mask mask.mov --target-mb 1.9 -o preview.gif
+.\build\bin\Release\igif.exe --video preview.mov --mask mask.mov --target-mb 1.9 -o preview.gif
 ```
 
 Evaluation:
@@ -107,19 +122,6 @@ python -m venv .venv
 ```
 
 
-<!-- ### making a mask in DaVinci (free version)
-
-Power window around the subject + tracker on the Color page (or planar tracker in Fusion), feather the edges, make it a bit bigger than the subject. Export as **PNG sequence or DNxHR HQ** at the clip's exact resolution and fps. Not H.264, its compression blocks turn into noise in the mask. Make it on the original-speed timeline, igif will speed up video and mask together.
-
-## what's next
-
-- [x] speed-up flag (because I couldn't make DaVinci speed things up properly, so my old script did `setpts=0.6` lol)
-- [x] real tracked mask for `shooy` instead of the ellipse (the ellipse covered ~44% of the frame, the tracked mask ~4%)
-- [x] importance-weighted lossy LZW: 0 error on the subject, a lot on the background
-- [ ] tracked masks for `F` and `float` (still ellipses)
-- [ ] held-out clips from my next skin, so nothing is tuned to these three
-- [ ] actually upload one to the Workshop and see what Steam does to it
-- [ ] release build -->
 
 ## notes
 
