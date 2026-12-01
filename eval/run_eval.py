@@ -119,6 +119,7 @@ def main(argv=None, default_methods=("baseline", "prev", "ours")):
     ap.add_argument("--lossy-max", type=int, default=10000, help="baseline: largest gifsicle --lossy tried")
     ap.add_argument("--neighborhood", type=int, default=4, help="baseline: extra N values tried around the bisection")
     ap.add_argument("--igif", default=None, help="ours: path to igif executable (default: build/bin/igif[.exe])")
+    ap.add_argument("--igif-args", default="", help="ours: extra igif flags, e.g. \"--lzw-scale 0\"")
     ap.add_argument("--no-plot", action="store_true")
     args = ap.parse_args(argv)
 

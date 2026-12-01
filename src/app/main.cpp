@@ -27,10 +27,13 @@ void usage() {
                  "        (start/num frames count source frames at original speed; speed drops frames, never blends)\n"
                  "rate:   --target-mb MB (largest size <= MB*10^6 bytes)  |  --quality 0..1\n"
                  "tuning: --blur 0 --bg-quant 1 --dither 12 --w-min 0.05 --alpha 1 --tau-bg 48 --tau-roi 3 (max 3)\n"
-                 "        --tau-gamma 2 --max-stale 10 --motion-refresh 0.3 --motion-delta 12\n"
+                 "        --tau-gamma 2 --max-stale 10 --refresh pixel|frame|off --refresh-tau 24 (min 3)\n"
+                 "        --motion-refresh 0.3 --motion-delta 12 (frame mode only)\n"
+                 "        --lzw-scale 0.5 (lossy LZW tolerance = scale * clamp tolerance, 0 = lossless, ROI always exact)\n"
                  "        --kmeans-iters 16 --sampler hist|alias --seed 1 --samples 262144\n"
                  "ablation: --dither-mode gated|uniform (uniform = same Bayer amplitude everywhere)\n"
-                 "debug:  --dump-raw FILE (loaded RGBA frames)  --dump-proc FILE (simplified RGBA frames)\n");
+                 "debug:  --dump-raw FILE (loaded RGBA frames)  --dump-proc FILE (simplified RGBA frames)\n"
+                 "        --dump-canvas FILE (RGBA frames the decoder shows, for the written GIF)\n");
 }
 
 std::vector<double> parse_list(const std::string& s) {
@@ -59,7 +62,7 @@ double seconds_since(std::chrono::steady_clock::time_point t0) {
 int main(int argc, char** argv) {
     LoadOptions lo;
     Params prm;
-    std::string out_path, mask_type = "auto", dump_raw, dump_proc;
+    std::string out_path, mask_type = "auto", dump_raw, dump_proc, dump_canvas;
     double target_mb = 0, quality = -1;
 
     try {
@@ -99,6 +102,14 @@ int main(int argc, char** argv) {
             else if (a == "--tau-roi") prm.tau_roi = static_cast<float>(std::atof(val().c_str()));
             else if (a == "--tau-gamma") prm.tau_gamma = static_cast<float>(std::atof(val().c_str()));
             else if (a == "--max-stale") prm.max_stale = std::atoi(val().c_str());
+            else if (a == "--refresh") {
+                const std::string s = val();
+                if (s == "pixel") prm.refresh = Refresh::Pixel;
+                else if (s == "frame") prm.refresh = Refresh::Frame;
+                else if (s == "off") prm.refresh = Refresh::Off;
+                else throw std::runtime_error("--refresh must be pixel, frame or off");
+            } else if (a == "--refresh-tau") prm.refresh_tau = static_cast<float>(std::atof(val().c_str()));
+            else if (a == "--lzw-scale") prm.lzw_scale = static_cast<float>(std::atof(val().c_str()));
             else if (a == "--motion-refresh") prm.motion_refresh = static_cast<float>(std::atof(val().c_str()));
             else if (a == "--motion-delta") prm.motion_delta = std::atoi(val().c_str());
             else if (a == "--dither-mode") {
@@ -114,6 +125,7 @@ int main(int argc, char** argv) {
             else if (a == "--samples") prm.samples = std::atoi(val().c_str());
             else if (a == "--dump-raw") dump_raw = val();
             else if (a == "--dump-proc") dump_proc = val();
+            else if (a == "--dump-canvas") dump_canvas = val();
             else if (a == "-h" || a == "--help") {
                 usage();
                 return 0;
@@ -137,6 +149,8 @@ int main(int argc, char** argv) {
         }
         if (prm.tau_roi < 0 || prm.tau_roi > kTauRoiMax)
             throw std::runtime_error("--tau-roi must be in [0, 3] (ROI clamp tolerance is capped at 3)");
+        if (prm.refresh_tau < kTauRoiMax) throw std::runtime_error("--refresh-tau must be >= 3");
+        if (prm.lzw_scale < 0) throw std::runtime_error("--lzw-scale must be >= 0");
         if (lo.mask.range != "auto" && lo.mask.range != "full" && lo.mask.range != "limited")
             throw std::runtime_error("--mask-range must be auto, full or limited");
         if (!out_path.empty() && (target_mb > 0) == (quality >= 0))
@@ -172,9 +186,15 @@ int main(int argc, char** argv) {
             for (int a = 0; a < 3; ++a) gp[k * 3 + a] = static_cast<uint8_t>(std::min(255, std::max(0, (pal[k][a] + 128) >> 8)));
         const int K = static_cast<int>(pal.size());
         gpu_map(g, gp, K, prm);
-        int refresh_frames = 0;
-        for (float m : g.motion) refresh_frames += prm.motion_refresh > 0 && m >= prm.motion_refresh;
-        std::fprintf(stderr, "  camera-motion refresh frames: %d/%d\n", refresh_frames, g.N);
+        if (prm.refresh == Refresh::Frame) {
+            int refresh_frames = 0;
+            for (float m : g.motion) refresh_frames += prm.motion_refresh > 0 && m >= prm.motion_refresh;
+            std::fprintf(stderr, "  refresh: frame, camera-motion refresh frames: %d/%d\n", refresh_frames, g.N);
+        } else if (prm.refresh == Refresh::Pixel) {
+            std::fprintf(stderr, "  refresh: pixel, background error bound %.1f\n", prm.refresh_tau);
+        } else {
+            std::fprintf(stderr, "  refresh: off\n");
+        }
         std::fprintf(stderr, "  palette: %zu non-empty bins, %d colours, %s k-means %d iters (%zu points); gpu %.2fs\n",
                      hp.w.size(), K, prm.alias_sampler ? "alias-sampled" : "histogram", iters, kp.w.size(),
                      seconds_since(t0));
@@ -223,6 +243,12 @@ int main(int argc, char** argv) {
                 best = cache[pick];
             }
             std::fprintf(stderr, "  rate control: %zu encodes, %.2fs\n", cache.size(), seconds_since(t0));
+        }
+        if (!dump_canvas.empty()) {
+            std::vector<uint8_t> canvas;
+            if (gpu_encode(g, q_used, prm, delay, gp, &canvas) != best)
+                throw std::runtime_error("re-encode for --dump-canvas differs from the written GIF");
+            if (!gif::write_file(dump_canvas, canvas)) throw std::runtime_error("cannot write " + dump_canvas);
         }
         gpu_free(g);
         if (status == "ok" && !gif::write_file(out_path, best)) throw std::runtime_error("cannot write " + out_path);

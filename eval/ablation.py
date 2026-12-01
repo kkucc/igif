@@ -12,7 +12,7 @@ from metrics import check_gif, evaluate
 from ours import check_loader_parity, clip_args, igif_exe, parse_result, run_igif
 
 NO_SIMPLIFY = ["--blur", "0", "--bg-quant", "1"]
-NO_FIXES = ["--tau-gamma", "1", "--max-stale", "0", "--motion-refresh", "0"]
+NO_FIXES = ["--tau-gamma", "1", "--max-stale", "0", "--refresh", "off"]
 VARIANTS = [
     ("a", "weighted palette", ["--dither-mode", "uniform", "--tau-bg", "0", "--tau-roi", "0", *NO_SIMPLIFY], False),
     ("b", "+ no bg dither", ["--tau-bg", "0", "--tau-roi", "0", *NO_SIMPLIFY], False),

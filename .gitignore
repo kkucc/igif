@@ -1,13 +1,29 @@
 .venv/
 build/
 __pycache__/
-
-# Bulky / regenerable results; CSVs and plots stay tracked.
-results/refs/
+*.log
+*.pyc
+*.pkl
+results/**/refs/
 results/selftest/
 results/**/work/
-results/**/*.gif
 results/**/*.mkv
+results/**/runs.csv
+results/**/search.csv
+results/**/*.gif
+!results/baseline/F/baseline_1.9MB.gif
+!results/baseline/float/baseline_1.9MB.gif
+!results/baseline/shooy/baseline_1.9MB.gif
+!results/prev/F/prev_1.9MB.gif
+!results/prev/float/prev_1.9MB.gif
+!results/prev/shooy/prev_1.9MB.gif
+!results/ours/F/ours_1.9MB.gif
+!results/ours/float/ours_1.9MB.gif
+!results/ours/shooy/ours_1.9MB.gif
+results/refresh/F_moves.png
+results/refresh/float_moves.png
+results/lzw/F_moves.png
+results/lzw/float_moves.png
 
 # Source clips and GIF exports are not versioned (see samples/README.md).
 samples/*.mov

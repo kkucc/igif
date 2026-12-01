@@ -70,7 +70,8 @@ def encode_ours(clip, ref, caps, work, args):
     search = []
     for cap in caps:
         gif = work / f"ours_{cap:.1f}MB.gif"
-        rc, out, err = run_igif(exe, [*clip_args(clip), "--target-mb", f"{cap:g}", "-o", str(gif)])
+        extra = (getattr(args, "igif_args", None) or "").split()
+        rc, out, err = run_igif(exe, [*clip_args(clip), *extra, "--target-mb", f"{cap:g}", "-o", str(gif)])
         (work / f"igif_{cap:.1f}MB.log").write_text(out + err, encoding="utf-8")
         res = parse_result(out)
         if res is None or rc not in (0, 3):

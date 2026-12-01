@@ -87,6 +87,12 @@ Figure 2. lossy-compression artifacts in the baseline vs igif.
 
 `F`, frame 16, window 150×120 at (285, 155), 3× nearest-neighbour zoom. PSNR of the crop vs source: baseline 30.15 dB, igif 35.37 dB. Same run as Figure 1.
 
+Note (2026-12-01): the files behind Figures 1 and 2 were replaced for the README, so the two captions above describe the old files. `docs/hero.gif` is now the plain igif output for `shooy` at 1.9 MB from Exp 4 (1,898,236 B, quality 0.594). `docs/crop_*.png` are now `F` at 1.0 MB, speed 1/0.6, Exp 4 runs, frame 9, same window. PSNR of the crop vs source: baseline 32.56 dB, igif 35.04 dB.
+
+![igif vs prev vs baseline, shooy, 1.9 MB](docs/compare_shooy.png)
+
+Figure 12. `shooy` frame 20 (the frame with the largest mask area) from the three 1.9 MB GIFs of Exp 4: igif (1,898,236 B), prev (1,899,918 B), ffmpeg + gifsicle (1,899,936 B). Bottom row: 212×119 window centred on the weapon, 3× nearest-neighbour zoom.
+
 ## Experiment log
 
 ### Exp 1: playback speed 1/0.6 and `tau_roi` cap (2026-11-30)
@@ -128,7 +134,7 @@ Figure 3. `F` at speed 1/0.6. Left: file size vs masked SSIM. Right: file size v
 
 Figure 4. `float` at speed 1/0.6, same layout as Figure 3.
 
-![shooy rate-distortion, speed 1/0.6](results/plots/shooy_rd.png)
+![shooy rate-distortion, speed 1/0.6](results/plots/shooy_ellipse_rd.png)
 
 Figure 5. `shooy` at speed 1/0.6, same layout as Figure 3. `ours` does not fit any cap.
 
@@ -156,6 +162,168 @@ Figure 5. `shooy` at speed 1/0.6, same layout as Figure 3. `ours` does not fit a
 - `shooy` at 1/0.6 bottoms out at 2.35 MB. The ellipse covers 43.6% of the frame. Next: the tracked mask (`samples/shooy_mask.mov`, checked with `eval/validate_mask.py`), then lossy LZW.
 - The stage ablation above is from the old defaults (1.0×, `tau_roi` 8) and has not been re-run.
 - Figures 1 and 2 are from the old defaults too.
+
+### Exp 2: tracked mask for `shooy` (2026-11-30)
+
+**What changed.** `shooy` now uses the hand-made DaVinci mask `samples/shooy_mask.mov` instead of the ellipse. `shooy.mov` was re-rendered from the same timeline as the mask, so the clip went from 146 to 144 source frames (old source kept as `shooy_orig.mov`). Everything else is the same as Exp 1.
+
+**Mask check** (`eval/validate_mask.py`): 1920x1080 @ 30 fps, 144 frames, same as the video. DNxHR HQ 10-bit, tagged limited range, 0..255 after conversion to full range. Coverage (`I > 0.5`) 3.7% mean, 2.0% to 6.8% per frame, plus 9.0% soft edge (`0.1 ≤ I ≤ 0.5`). At output size (636x358) coverage is 3.8%.
+
+The ROI is now just the weapon, so masked SSIM measures the weapon only. These numbers can't be compared one to one with the ellipse numbers in Exp 1.
+
+**Results.** Same layout as Exp 1.
+
+| Clip | Speed | Coverage | Cap | `baseline` (ROI palette) | `prev` | `ours` |
+|---|---|---:|---:|---|---|---|
+| `shooy` (2.9 s, 29 fr) | 1/0.6 | 3.8% | 1.0 MB | infeasible *(1.36 MB)* | 0.660 / 0.702 / +1.40 | infeasible *(2.25 MB)* |
+| `shooy` (2.9 s, 29 fr) | 1/0.6 | 3.8% | 1.5 MB | 0.724 / 0.707 / +0.48 | 0.807 / 0.819 / +1.57 | infeasible *(2.25 MB)* |
+| `shooy` (2.9 s, 29 fr) | 1/0.6 | 3.8% | 1.9 MB | 0.800 / 0.764 / +0.25 | **0.881 / 0.860 / +1.45** | infeasible *(2.25 MB)* |
+| `shooy` (4.8 s, 48 fr) | 1.0 | 3.8% | 1.0–1.5 MB | infeasible *(2.16 MB)* | infeasible *(1.59 MB)* | infeasible *(2.79 MB)* |
+| `shooy` (4.8 s, 48 fr) | 1.0 | 3.8% | 1.9 MB | infeasible | **0.731 / 0.761 / +1.89** | infeasible *(2.79 MB)* |
+
+What fits: at 1/0.6, `prev` at 1.0 MB, `baseline` and `prev` at 1.5 and 1.9 MB. At 1.0×, only `prev` at 1.9 MB. `ours` fits nothing.
+
+`prev` with its own fixed `--lossy=150` (no cap): 2.08 MB / 0.912 at 1/0.6, 3.20 MB / 0.913 at 1.0×.
+
+![shooy rate-distortion, tracked mask, speed 1/0.6](results/plots/shooy_rd.png)
+
+Figure 6. `shooy` with the tracked mask at speed 1/0.6, same layout as Figure 3. The 1.0× plot is `results/stress_1x/plots/shooy_rd.png`.
+
+**Why `ours` still does not fit.** The ROI shrank from 43.6% to 3.8%, but the smallest `ours` file only went from 2.35 to 2.25 MB at 1/0.6 (3.68 → 2.79 MB at 1.0×). The igif log shows the camera-motion refresh firing on 14 of 29 frames (13 of 48 at 1.0×). On those frames tau is 0 over the whole frame, so half the GIF is full repaints and the mask does not matter there. Quality-0 sizes with other refresh settings (sizes only, no metrics):
+
+| Setting | 1/0.6 | 1.0× |
+|---|---|---|
+| defaults (`--motion-refresh 0.3`) | 2.25 MB, 14/29 refresh frames | 2.79 MB, 13/48 |
+| `--motion-refresh 0.5` | 1.45 MB, 0/29 | not run |
+| `--motion-refresh 0` (off) | 1.45 MB | 2.25 MB |
+| `--motion-refresh 0 --max-stale 0` | 1.32 MB | not run |
+
+With the refresh off, `ours` would fit 1.5 and 1.9 MB at 1/0.6. The refresh was added to stop background ghosting on camera moves, how much quality is lost without it was not measured yet.
+
+**Open after Exp 2.**
+- Camera-motion refresh on `shooy`: raise the threshold, refresh only pixels that really moved, or keep it and wait for lossy LZW. The default is part of Decision 6 in STATUS.md, so changing it needs a decision first.
+- Measure quality (not just size) for whichever refresh setting is picked.
+- `F` and `float` still use ellipses.
+
+### Exp 3: per-pixel refresh instead of whole-frame refresh (2026-11-30)
+
+**What changed.** The whole-frame camera-motion refresh is replaced by an error-bounded refresh per pixel (`--refresh pixel`, now the default). The old behaviour is still there as `--refresh frame` and gives the same bytes as before. `--refresh off` turns both off. `--max-stale 10` stays as a safety cap in all modes.
+
+The clamp already measures, for every pixel in every frame, the error between what the decoder shows (`palette[canvas]`) and the intended frame. The per-pixel refresh adds a second limit on that error that does not depend on quality: `refresh_tau(I) = 3 + (24 − 3) · (1 − I)²`. That is 24 on the background, 3 at the mask edge, and inside the ROI (`I ≥ 0.9`) the existing cap `(1 − q) · 3` stays as it was. A pixel is re-sent when its error goes over `min(tau(I, q), refresh_tau(I))`. The value 24 is half of `tau_bg` and was picked before running anything. It was not tuned to make `shooy` fit.
+
+Since `tau` on the background is `(1 − q) · 48`, the new limit only matters below quality 0.5.
+
+**Results, speed 1/0.6.** Cells: `Masked SSIM / Background SSIM / Flicker Δ`. Quality 0 is the most aggressive setting, where ghosting is worst.
+
+| Clip | Setting | a) whole-frame 0.3 (old default) | b) off | c) per-pixel 24 (new default) |
+|---|---|---|---|---|
+| `shooy` | 1.0 MB | infeasible *(2.25 MB)* | infeasible *(1.45 MB)* | infeasible *(1.95 MB)* |
+| `shooy` | 1.5 MB | infeasible | 0.939 / 0.793 / −0.11 | infeasible |
+| `shooy` | 1.9 MB | infeasible | 0.939 / 0.881 / −0.09 | infeasible |
+| `shooy` | quality 0 | 0.939 / **0.933** / −0.10 *(2.25 MB)* | 0.939 / 0.780 / −0.12 *(1.45 MB)* | 0.940 / 0.889 / −0.11 *(1.95 MB)* |
+| `float` | 1.9 MB | 0.878 / 0.971 / +0.01 | same file as a) | same file as a) |
+| `float` | quality 0 | 0.889 / 0.972 / −0.14 *(1.51 MB)* | same file as a) | 0.890 / 0.972 / −0.12 *(1.56 MB)* |
+| `F` | 1.0 MB | 0.896 / 0.953 / +0.01 | same file as a) | same file as a) |
+| `F` | 1.5–1.9 MB | 0.896 / 0.955 / +0.01 *(1.09 MB)* | same file as a) | same file as a) |
+| `F` | quality 0 | 0.900 / 0.942 / −0.07 *(0.75 MB)* | same file as a) | 0.900 / 0.942 / −0.06 *(0.77 MB)* |
+
+`float` at 1.0 and 1.5 MB does not fit in any variant (1.51, 1.51, 1.56 MB).
+
+What this shows:
+- `F` and `float` have no real camera moves (at most 1% of the background moves between frames). The whole-frame refresh never fires, and rate control ends at quality 0.79 or higher, where the per-pixel limit does nothing. So all three variants give the same file at every cap. No loss, no gain.
+- On `shooy` masked SSIM is the same in all three (0.939–0.940). The ROI is protected by its own cap anyway. The difference is all in the background: at quality 0, whole-frame 0.933, per-pixel 0.889, off 0.780.
+- Per-pixel at quality 0 (1.95 MB, bg 0.889) is almost the same as off at 1.9 MB (quality 0.465, bg 0.881). That makes sense: at quality 0.465 the background tolerance is about 26, close to 24. So the per-pixel limit works like a ceiling on background `tau`. On `shooy` it mostly takes away the cheap end of the range, where off reaches 1.5 MB with bg SSIM 0.793.
+- Per-pixel misses 1.9 MB on `shooy` by 45 KB.
+- `prev` on `shooy` at 1.9 MB for reference: 0.881 / 0.860 / +1.45.
+
+![shooy frames at the biggest camera moves](results/refresh/shooy_moves.png)
+
+Figure 7. `shooy`, frames at the three biggest camera moves (frames 2, 8 and 14, where 41–48% of the background moved) and the frame right after each. Columns: source, a) whole-frame, b) off, c) per-pixel. Each tile is the 1.9 MB result, or the quality-0 result where that variant does not fit (written on the tile). The same sheets for `F` and `float` are in `results/refresh/`, they only show that the variants are identical there.
+
+**Open after Exp 3.**
+- Judge ghosting by eye in Figure 7.
+- Camera-shake frames are what lossy LZW (Phase 2) is supposed to fix.
+- The main and stress tables in Exp 1 and Exp 2 were run with the old whole-frame refresh. `F` and `float` are unchanged under the new default, `shooy` goes from 2.25 to 1.95 MB at quality 0.
+
+### Exp 4: importance-weighted lossy LZW, Phase 2 (2026-11-30)
+
+**What changed.** The LZW encoder can now send a different palette index than the exact one, as long as the decoder ends up close enough to the intended frame. It works like this:
+- The clamp kernel decides the indices for a frame and also writes a tolerance for every pixel. The CPU runs LZW over the frame. Whenever the exact next index is not in the dictionary, it tries the other indices that would continue the current string and accepts one if it passes the rule below. Among the accepted ones it takes the one that lets the string run longest (looking up to 32 pixels ahead), then the one with the smallest error.
+- Rule: the candidate's colour is what the decoder would show (`palette[canvas]` for the transparent index, `palette[idx]` otherwise). It is accepted if its distance to the intended frame is within the tolerance. This is the same rule the temporal clamp uses.
+- Tolerance: `0.5 × tau` on the background (capped by the 24 refresh bound), 0 inside the ROI (`I ≥ 0.9`), so the weapon always gets the exact index. `--quality` scales the clamp and the LZW tolerance together. `--lzw-scale` sets the 0.5, and 0 turns lossy LZW off.
+- Pixels re-sent by max-stale are always sent exact. On the first frame, the transparent index is not allowed because there is no canvas yet.
+- After LZW, a second kernel updates the canvas from what was really sent, so the next frame is compared against what the decoder shows.
+- One change to max-stale: a pixel whose shown colour is within the LZW tolerance of the current frame counts as up to date, the same as a pixel showing the exact index. Without it, substitutes never match the exact index, so they age out after 10 frames and get re-sent. That made lossy LZW bigger than lossless on static clips (synthetic +1.5%, float +2% at quality 0).
+- Why 0.5 and not 1: a substitute can sit right at its tolerance, so any drift in the next frame forces a re-send. At 1 the max-stale change above would also cover every kept pixel and max-stale would never fire. Sizes at 0.5 and 1 are within 0.5% of each other on all clips.
+
+**Checks.** With `--lzw-scale 0` the output is byte-identical to the Phase 1 binary on 5 test cases. In a random test frame all 2,686 substitutions obey the rule. igif's own canvas is the same as what ffmpeg and Pillow decode on every frame. Pixels that stay in the ROI are bit-identical to a lossless run at the same quality. Two runs give identical bytes. 51/51 self-tests pass.
+
+**Lossless vs lossy, same defaults, speed 1/0.6.**
+
+| Clip | Quality-0 size, lossless → lossy | Caps that fit, lossless → lossy |
+|---|---|---|
+| `synthetic` | 1.39 → 1.36 MB (−2%) | not run |
+| `F` | 0.77 → 0.69 MB (−10%) | all → all |
+| `float` | 1.56 → 1.27 MB (−19%) | 1.9 → 1.5, 1.9 |
+| `shooy` | 1.95 → 1.43 MB (−27%) | none → 1.5, 1.9 |
+
+- On a single frame lossy LZW saves 24% (`F`), 35% (`float`) and 43% (`shooy`). Over a whole clip the saving is smaller because the substitutes interact with the temporal clamp.
+- Part of the saving is the max-stale change, not the LZW itself. On `float`, lossless with `--max-stale 0` is 1.24 MB at quality 0, about the same as lossy (1.27 MB).
+- Masked SSIM does not change, since ROI pixels are never substituted. Background SSIM at quality 0 drops: `F` 0.942 → 0.830, `float` 0.972 → 0.816, `shooy` 0.889 → 0.821. At the caps the saved bytes go into a higher quality setting, so the background comes back up.
+
+**Results vs baselines, speed 1/0.6 (main setting).** Cells: `Masked SSIM / Background SSIM / Flicker Δ`. `baseline` and `prev` are the same runs as in Exp 1 and Exp 2.
+
+| Clip | Coverage | Cap | `baseline` (ROI palette) | `prev` | `ours` |
+|---|---:|---:|---|---|---|
+| `F` (19 fr) | 42.4% | 1.0 MB | 0.819 / 0.818 / +0.10 | 0.878 / 0.889 / +0.36 *(0.71 MB)* | **0.896 / 0.953 / +0.01** |
+| `F` | 42.4% | 1.5–1.9 MB | 0.838 / 0.838 / +0.03 *(1.17 MB)* | 0.878 / 0.889 / +0.36 *(0.71 MB)* | **0.896 / 0.955 / +0.01** *(1.09 MB)* |
+| `float` (59 fr) | 29.8% | 1.0 MB | infeasible *(1.30 MB)* | 0.623 / 0.560 / +6.36 | infeasible *(1.27 MB)* |
+| `float` | 29.8% | 1.5 MB | 0.546 / 0.500 / +7.07 | 0.792 / 0.691 / +2.91 | **0.881 / 0.935 / −0.02** |
+| `float` | 29.8% | 1.9 MB | 0.653 / 0.570 / +4.34 | 0.853 / 0.782 / +1.24 | **0.878 / 0.969 / +0.02** |
+| `shooy` (29 fr) | 3.8% | 1.0 MB | infeasible *(1.36 MB)* | 0.660 / 0.702 / +1.40 | infeasible *(1.43 MB)* |
+| `shooy` | 3.8% | 1.5 MB | 0.724 / 0.707 / +0.48 | 0.807 / 0.819 / +1.57 | **0.940 / 0.842 / −0.09** |
+| `shooy` | 3.8% | 1.9 MB | 0.800 / 0.764 / +0.25 | 0.881 / 0.860 / +1.45 | **0.939 / 0.904 / −0.08** |
+
+What fits at 1/0.6: `F` all methods at all caps. `float` and `shooy`: only `prev` at 1.0 MB, all methods at 1.5 and 1.9 MB.
+
+At 1.9 MB, the main target, `ours` now has the best masked SSIM, background SSIM and flicker on all three clips. The Phase 2 goal in PLAN.md (masked SSIM better than the baseline at all three sizes, flicker not worse) holds at every cap where the baseline fits. At 1.0 MB `float` and `shooy` fit neither `ours` nor the baseline, only `prev`.
+
+**Results, speed 1.0 (stress test).** Same layout.
+
+| Clip | Coverage | Cap | `baseline` (ROI palette) | `prev` | `ours` |
+|---|---:|---:|---|---|---|
+| `F` (32 fr) | 42.4% | 1.0 MB | 0.742 / 0.714 / +0.52 | 0.880 / 0.886 / +0.37 *(0.97 MB)* | **0.898 / 0.891 / −0.01** |
+| `F` | 42.4% | 1.5–1.9 MB | 0.836–0.838 / 0.835–0.836 / +0.02–0.03 | 0.880 / 0.886 / +0.37 *(0.97 MB)* | **0.897 / 0.955 / +0.02** *(1.45 MB)* |
+| `float` (99 fr) | 29.8% | 1.0–1.5 MB | infeasible *(2.01 MB)* | infeasible at 1.0 *(1.18 MB)*, 0.586 / 0.532 / +6.02 at 1.5 | infeasible *(1.60 MB)* |
+| `float` | 29.8% | 1.9 MB | infeasible | 0.716 / 0.616 / +3.27 | **0.881 / 0.932 / −0.00** |
+| `shooy` (48 fr) | 3.8% | 1.0–1.5 MB | infeasible *(2.16 MB)* | infeasible *(1.59 MB)* | infeasible *(2.14 MB)* |
+| `shooy` | 3.8% | 1.9 MB | infeasible | **0.731 / 0.761 / +1.89** | infeasible *(2.14 MB)* |
+
+At 1.0× `ours` now fits `F` at 1.0 MB and `float` at 1.9 MB (both did not fit in Exp 1). `shooy` at 1.0× still does not fit.
+
+![F rate-distortion with lossy LZW, speed 1/0.6](results/plots/F_rd.png)
+
+Figure 8. `F` at speed 1/0.6 with lossy LZW, same layout as Figure 3.
+
+![float rate-distortion with lossy LZW, speed 1/0.6](results/plots/float_rd.png)
+
+Figure 9. `float` at speed 1/0.6 with lossy LZW.
+
+![shooy rate-distortion with lossy LZW, speed 1/0.6](results/plots/shooy_rd.png)
+
+Figure 10. `shooy` (tracked mask) at speed 1/0.6 with lossy LZW.
+
+![shooy frames, lossless vs lossy LZW](results/lzw/shooy_moves.png)
+
+Figure 11. `shooy`, frames at the three biggest camera moves and the frame after each. Columns: source, lossless LZW, lossy LZW. Each tile is the 1.9 MB result, or quality 0 where it does not fit (written on the tile).
+
+Note: Figures 3, 4 and 6 point to the same plot files as Figures 8, 9 and 10, so they now show the Exp 4 curves too. The Exp 1 and Exp 2 numbers are in the tables above.
+
+**Open after Exp 4.**
+- The max-stale change needs a decision: keep it, or keep the strict 10-frame refresh and accept weaker lossy LZW on static clips.
+- Check Figure 11 for streaks or ghosting in the background.
+- `float` and `shooy` at 1.0 MB, and `shooy` at 1.0×, still do not fit.
+- The stage ablation has not been re-run under the current defaults.
 
 ## Build & usage
 

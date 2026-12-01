@@ -1,4 +1,4 @@
 clip,method,cap_mb,cap_bytes,status,param,bytes,frames,src_width,src_height,width,height,fps,speed,masked_ssim,bg_ssim,full_ssim,flicker_out,flicker_src,flicker_delta,roi_frac
-shooy,ours,1,1000000,infeasible,0.000,2353577,29,1920,1080,636,358,10,1.667,,,,,,,
-shooy,ours,1.5,1500000,infeasible,0.000,2353577,29,1920,1080,636,358,10,1.667,,,,,,,
-shooy,ours,1.9,1900000,infeasible,0.000,2353577,29,1920,1080,636,358,10,1.667,,,,,,,
+shooy,ours,1,1000000,infeasible,0.000,1425072,29,1920,1080,636,358,10,1.667,,,,,,,
+shooy,ours,1.5,1500000,ok,0.218,1499417,29,1920,1080,636,358,10,1.667,0.939660,0.842041,0.854042,41.762914,41.857053,-0.094139,0.037886
+shooy,ours,1.9,1900000,ok,0.594,1898236,29,1920,1080,636,358,10,1.667,0.939282,0.903941,0.909892,41.778373,41.857053,-0.078680,0.037886

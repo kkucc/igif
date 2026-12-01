@@ -1,5 +1,6 @@
 import argparse
 import csv
+import shutil
 import sys
 from pathlib import Path
 
@@ -152,6 +153,50 @@ def summary_row(results, method, clip, cap):
     raise PipelineError(f"no {method} row for {clip} @ {cap} MB in {results}/{method}/summary.csv")
 
 
+def load_method(args, clip, ref, m):
+    W, H = ref["width"], ref["height"]
+    gif = Path(args.results) / m / clip["name"] / f"{m}_{args.cap:.1f}MB.gif"
+    row = summary_row(args.results, m, clip["name"], args.cap)
+    if row["status"] != "ok":
+        raise PipelineError(f"{m} is '{row['status']}' for {clip['name']} @ {args.cap} MB; no equal-size pair")
+    if gif.stat().st_size != int(row["bytes"]):
+        raise PipelineError(f"{gif} size {gif.stat().st_size} != summary.csv {row['bytes']}; re-run run_eval.py")
+    info = probe(gif, count_frames=False)
+    if (info["width"], info["height"]) != (W, H):
+        raise PipelineError(f"{gif}: {info['width']}x{info['height']} != reference {W}x{H}")
+    frames = list(read_frames(gif, W, H, "rgb24"))
+    if len(frames) != ref["frames"]:
+        raise PipelineError(f"{gif}: {len(frames)} frames != reference {ref['frames']}")
+    print(f"  {m:8s} {gif}  {int(row['bytes']):,d} B  {len(frames)} frames")
+    return gif, row, frames
+
+
+def write_compare(args, clip, ref, out):
+    W, H = ref["width"], ref["height"]
+    src = list(read_frames(ref["path"], W, H, "rgba"))
+    t = int(np.argmax([(f[..., 3] >= 128).sum() for f in src]))
+    ys, xs = np.nonzero(src[t][..., 3] >= 230)
+    zoom = 3
+    cw, ch = W // zoom, H // zoom
+    x0 = int(np.clip(round(xs.mean()) - cw // 2, 0, W - cw))
+    y0 = int(np.clip(round(ys.mean()) - ch // 2, 0, H - ch))
+    x1, y1 = x0 + cw, y0 + ch
+    names = [("ours", "igif"), ("prev", "prev (old script)"), ("baseline", "ffmpeg + gifsicle")]
+    sheet = Image.new("RGB", (len(names) * W, 2 * H + STRIP), (0, 0, 0))
+    for col, (m, name) in enumerate(names):
+        _, row, frames = load_method(args, clip, ref, m)
+        f = frames[t]
+        label = f"{name}   {int(row['bytes']) / 1e6:.2f} MB   masked SSIM {float(row['masked_ssim']):.3f}"
+        sheet.paste(Image.fromarray(label_strip(label, W, 255, 0)).convert("RGB"), (col * W, 0))
+        sheet.paste(Image.fromarray(f), (col * W, STRIP))
+        crop = Image.fromarray(np.ascontiguousarray(f[y0:y1, x0:x1]))
+        crop = crop.resize(((x1 - x0) * zoom, (y1 - y0) * zoom), Image.NEAREST)
+        sheet.paste(crop, (col * W + (W - crop.width) // 2, STRIP + H + (H - crop.height) // 2))
+    path = out / f"compare_{clip['name']}.png"
+    sheet.save(path)
+    print(f"wrote {path}: frame {t} (largest mask area), crop x={x0}..{x1} y={y0}..{y1}, x{zoom} nearest")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--manifest", default="samples/clips.json")
@@ -163,6 +208,9 @@ def main():
     ap.add_argument("--crop-at", default=None, help="crop top-left X,Y (default: auto, most textured window in mask)")
     ap.add_argument("--zoom", type=int, default=3)
     ap.add_argument("--out", default="docs")
+    ap.add_argument("--mode", default="pair", choices=["pair", "hero", "crops", "compare"],
+                    help="pair: stacked baseline/igif hero + crops, hero: copy the igif GIF to hero.gif, "
+                         "crops: crops only, compare: igif / prev / baseline frame + weapon crop sheet")
     args = ap.parse_args()
 
     clip = next((c for c in load_manifest(args.manifest) if c["name"] == args.clip), None)
@@ -173,30 +221,30 @@ def main():
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 
+    if args.mode == "compare":
+        write_compare(args, clip, ref, out)
+        return
+    if args.mode == "hero":
+        gif, row, _ = load_method(args, clip, ref, "ours")
+        hero = out / "hero.gif"
+        shutil.copyfile(gif, hero)
+        print(f"wrote {hero}: copy of {gif}, {hero.stat().st_size:,d} B, quality {row['param']}, "
+              f"masked SSIM {float(row['masked_ssim']):.4f}")
+        return
+
     methods = [("baseline", "ffmpeg + gifsicle"), ("ours", "igif")]
     panels, decoded = [], {}
     for m, name in methods:
-        gif = Path(args.results) / m / clip["name"] / f"{m}_{args.cap:.1f}MB.gif"
-        row = summary_row(args.results, m, clip["name"], args.cap)
-        if row["status"] != "ok":
-            raise PipelineError(f"{m} is '{row['status']}' for {clip['name']} @ {args.cap} MB; no equal-size pair")
-        if gif.stat().st_size != int(row["bytes"]):
-            raise PipelineError(f"{gif} size {gif.stat().st_size} != summary.csv {row['bytes']}; re-run run_eval.py")
-        info = probe(gif, count_frames=False)
-        if (info["width"], info["height"]) != (W, H):
-            raise PipelineError(f"{gif}: {info['width']}x{info['height']} != reference {W}x{H}")
-        frames = list(read_frames(gif, W, H, "rgb24"))
-        if len(frames) != ref["frames"]:
-            raise PipelineError(f"{gif}: {len(frames)} frames != reference {ref['frames']}")
+        _, row, frames = load_method(args, clip, ref, m)
         decoded[m] = frames
         label = f"{name}   {int(row['bytes']) / 1e6:.2f} MB   masked SSIM {float(row['masked_ssim']):.3f}"
         panels.append((label, frames))
-        print(f"  {m:8s} {gif}  {int(row['bytes']):,d} B  {len(frames)} frames")
 
-    hero = out / "hero.gif"
-    hh = write_hero(hero, panels, W, H, fps)
-    n_sub = verify_hero(hero, panels, W, H)
-    print(f"wrote {hero}: {W}x{hh}, {n_sub} sub-frames, {hero.stat().st_size:,d} B; every panel pixel-exact")
+    if args.mode == "pair":
+        hero = out / "hero.gif"
+        hh = write_hero(hero, panels, W, H, fps)
+        n_sub = verify_hero(hero, panels, W, H)
+        print(f"wrote {hero}: {W}x{hh}, {n_sub} sub-frames, {hero.stat().st_size:,d} B, every panel pixel-exact")
 
     cw, ch = (int(v) for v in args.crop.lower().split("x"))
     t = ref["frames"] // 2

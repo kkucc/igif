@@ -23,6 +23,7 @@ __constant__ float c_gauss[2 * kMaxRadius + 1];
 __constant__ int c_pal[255 * 3];
 __constant__ float c_bayer[64];
 __constant__ int c_tau2[256];
+__constant__ int c_lzw2[256];
 
 const int kBayer8[64] = {0,  32, 8,  40, 2,  34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4,  36, 14, 46,
                          6,  38, 60, 28, 52, 20, 62, 30, 54, 22, 3,  35, 11, 43, 1,  33, 9,  41, 51, 19, 59, 27,
@@ -154,8 +155,9 @@ __global__ void motion_kernel(const uchar4* __restrict__ proc, int W, int H, int
 }
 
 __global__ void clamp_kernel(const uchar4* __restrict__ proc, const uint8_t* __restrict__ idx,
-                             uint8_t* __restrict__ canvas, uint16_t* __restrict__ age, uint8_t* __restrict__ out,
-                             int* bbox, int W, int H, bool first, bool refresh, int max_stale) {
+                             const uint8_t* __restrict__ canvas, const uint16_t* __restrict__ age,
+                             uint8_t* __restrict__ out, uint16_t* __restrict__ tol, int* bbox, int W, int H, bool first,
+                             bool refresh, int max_stale) {
     __shared__ int sb[4];
     if (threadIdx.x == 0 && threadIdx.y == 0) {
         sb[0] = W;
@@ -168,26 +170,23 @@ __global__ void clamp_kernel(const uchar4* __restrict__ proc, const uint8_t* __r
     if (x < W && y < H) {
         const int i = y * W + x;
         const uint8_t n = idx[i];
-        bool emit;
+        const uchar4 p = proc[i];
+        bool emit, stale = false;
         if (first) {
             emit = true;
         } else {
             const uint8_t cur = canvas[i];
             if (n == cur) {
                 emit = false;
-                age[i] = 0;
             } else if (refresh || (max_stale > 0 && age[i] >= max_stale)) {
-                emit = true;
+                emit = stale = true;
             } else {
-                const uchar4 p = proc[i];
                 const int dr = p.x - c_pal[cur * 3], dg = p.y - c_pal[cur * 3 + 1], db = p.z - c_pal[cur * 3 + 2];
                 emit = dr * dr + dg * dg + db * db > c_tau2[p.w];
-                if (!emit && age[i] < 65535) ++age[i];
             }
         }
+        tol[i] = stale ? 0 : static_cast<uint16_t>(c_lzw2[p.w] | (first ? gif::kNoKeep : 0));
         if (emit) {
-            canvas[i] = n;
-            age[i] = 0;
             out[i] = n;
             atomicMin(&sb[0], x);
             atomicMin(&sb[1], y);
@@ -204,6 +203,29 @@ __global__ void clamp_kernel(const uchar4* __restrict__ proc, const uint8_t* __r
         atomicMax(&bbox[2], sb[2]);
         atomicMax(&bbox[3], sb[3]);
     }
+}
+
+__global__ void apply_kernel(const uchar4* __restrict__ proc, const uint8_t* __restrict__ idx,
+                             const uint8_t* __restrict__ out, uint8_t* __restrict__ canvas, uint16_t* __restrict__ age,
+                             int n) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    const uint8_t o = out[i];
+    if (o != gif::kTransparent) {
+        canvas[i] = o;
+        age[i] = 0;
+        return;
+    }
+    const uint8_t cur = canvas[i];
+    bool fresh = idx[i] == cur;
+    if (!fresh) {
+        const uchar4 p = proc[i];
+        const int t2 = c_lzw2[p.w];
+        const int dr = p.x - c_pal[cur * 3], dg = p.y - c_pal[cur * 3 + 1], db = p.z - c_pal[cur * 3 + 2];
+        fresh = t2 > 0 && dr * dr + dg * dg + db * db <= t2;
+    }
+    if (fresh) age[i] = 0;
+    else if (age[i] < 65535) ++age[i];
 }
 
 __device__ unsigned long long splitmix64(unsigned long long z) {
@@ -244,6 +266,9 @@ void gpu_upload(GpuClip& g, const Clip& c) {
     g.idx = dalloc<uint8_t>(all);
     g.canvas = dalloc<uint8_t>(px);
     g.age = dalloc<uint16_t>(px);
+    g.tol = dalloc<uint16_t>(px);
+    CK(cudaMemset(g.canvas, 0, px));
+    CK(cudaMemset(g.age, 0, px * sizeof(uint16_t)));
     g.out = dalloc<uint8_t>(px);
     g.bbox = dalloc<int>(4);
     CK(cudaMemcpy(g.src, c.rgba.data(), all * 4, cudaMemcpyHostToDevice));
@@ -256,7 +281,8 @@ void gpu_upload(GpuClip& g, const Clip& c) {
 
 void gpu_free(GpuClip& g) {
     for (void* p : {static_cast<void*>(g.src), static_cast<void*>(g.proc), static_cast<void*>(g.idx),
-                    static_cast<void*>(g.canvas), static_cast<void*>(g.age), static_cast<void*>(g.out),
+                    static_cast<void*>(g.canvas), static_cast<void*>(g.age), static_cast<void*>(g.tol),
+                    static_cast<void*>(g.out),
                     static_cast<void*>(g.bbox)})
         if (p) cudaFree(p);
     g = GpuClip{};
@@ -397,40 +423,85 @@ void gpu_map(GpuClip& g, const gif::Palette& pal, int K, const Params& p) {
     CK(cudaDeviceSynchronize());
 }
 
-std::vector<uint8_t> gpu_encode(GpuClip& g, double quality, const Params& p, int delay_cs, const gif::Palette& pal) {
-    int tau2[256];
+std::vector<uint8_t> gpu_encode(GpuClip& g, double quality, const Params& p, int delay_cs, const gif::Palette& pal,
+                                std::vector<uint8_t>* canvas_rgba) {
+    int tau2[256], lzw2[256];
+    bool lossy = false;
     for (int i = 0; i < 256; ++i) {
         const double I = i / 255.0;
-        double tau = (1.0 - quality) * (p.tau_roi + (p.tau_bg - p.tau_roi) * std::pow(1.0 - I, p.tau_gamma));
-        if (i >= kRoiLevel) tau = std::min(tau, (1.0 - quality) * kTauRoiMax);
+        const double ramp = (1.0 - quality) * (p.tau_roi + (p.tau_bg - p.tau_roi) * std::pow(1.0 - I, p.tau_gamma));
+        double tau = ramp, lzw = 0.0;
+        if (i >= kRoiLevel) {
+            tau = std::min(tau, (1.0 - quality) * kTauRoiMax);
+        } else {
+            const double bound = p.refresh == Refresh::Pixel
+                                     ? kTauRoiMax + (p.refresh_tau - kTauRoiMax) * std::pow(1.0 - I, p.tau_gamma)
+                                     : 1e9;
+            tau = std::min(tau, bound);
+            lzw = std::min(ramp * p.lzw_scale, bound);
+        }
         tau2[i] = static_cast<int>(std::floor(tau * tau));
+        lzw2[i] = static_cast<int>(std::min(32767.0, std::floor(lzw * lzw)));
+        lossy = lossy || lzw2[i] > 0;
     }
     CK(cudaMemcpyToSymbol(c_tau2, tau2, sizeof(tau2)));
+    CK(cudaMemcpyToSymbol(c_lzw2, lzw2, sizeof(lzw2)));
 
     std::vector<uint8_t> bytes;
     gif::write_header(bytes, g.W, g.H, pal);
     const size_t px = static_cast<size_t>(g.W) * g.H;
-    std::vector<uint8_t> rect(px);
+    std::vector<uint8_t> rect(px), rgba, canvas, cv;
+    std::vector<uint16_t> tol;
+    if (lossy) {
+        rgba.resize(px * 4);
+        canvas.resize(px);
+        tol.resize(px);
+    }
+    if (canvas_rgba) canvas_rgba->clear();
     const dim3 b(32, 8), gr = grid2d(g.W, g.H, b);
     for (int f = 0; f < g.N; ++f) {
         const int init[4] = {g.W, g.H, -1, -1};
         CK(cudaMemcpy(g.bbox, init, sizeof(init), cudaMemcpyHostToDevice));
-        const bool refresh = p.motion_refresh > 0 && g.motion[f] >= p.motion_refresh;
-        clamp_kernel<<<gr, b>>>(reinterpret_cast<const uchar4*>(g.proc) + f * px, g.idx + f * px, g.canvas, g.age,
-                                g.out, g.bbox, g.W, g.H, f == 0, refresh, p.max_stale);
+        const bool refresh = p.refresh == Refresh::Frame && p.motion_refresh > 0 && g.motion[f] >= p.motion_refresh;
+        const uint8_t* proc_f = g.proc + f * px * 4;
+        clamp_kernel<<<gr, b>>>(reinterpret_cast<const uchar4*>(proc_f), g.idx + f * px, g.canvas, g.age, g.out,
+                                g.tol, g.bbox, g.W, g.H, f == 0, refresh, p.max_stale);
         CK_LAUNCH();
         int bb[4];
         CK(cudaMemcpy(bb, g.bbox, sizeof(bb), cudaMemcpyDeviceToHost));
         gif::Rect r;
+        std::vector<uint8_t> lzw;
         if (bb[2] < 0) {
             r = {0, 0, 1, 1};
             rect[0] = gif::kTransparent;
+            lzw = gif::lzw_encode(rect.data(), 1, 8);
         } else {
             r = {bb[0], bb[1], bb[2] - bb[0] + 1, bb[3] - bb[1] + 1};
-            CK(cudaMemcpy2D(rect.data(), r.w, g.out + static_cast<size_t>(r.y) * g.W + r.x, g.W, r.w, r.h,
-                            cudaMemcpyDeviceToHost));
+            const size_t off = static_cast<size_t>(r.y) * g.W + r.x, n = static_cast<size_t>(r.w) * r.h;
+            CK(cudaMemcpy2D(rect.data(), r.w, g.out + off, g.W, r.w, r.h, cudaMemcpyDeviceToHost));
+            if (lossy) {
+                CK(cudaMemcpy2D(rgba.data(), r.w * 4, proc_f + off * 4, g.W * 4, r.w * 4, r.h, cudaMemcpyDeviceToHost));
+                CK(cudaMemcpy2D(canvas.data(), r.w, g.canvas + off, g.W, r.w, r.h, cudaMemcpyDeviceToHost));
+                CK(cudaMemcpy2D(tol.data(), r.w * sizeof(uint16_t), g.tol + off, g.W * sizeof(uint16_t),
+                                r.w * sizeof(uint16_t), r.h, cudaMemcpyDeviceToHost));
+                lzw = gif::lzw_encode_lossy(rect.data(), n, {rgba.data(), canvas.data(), tol.data(), &pal});
+                CK(cudaMemcpy2D(g.out + off, g.W, rect.data(), r.w, r.w, r.h, cudaMemcpyHostToDevice));
+            } else {
+                lzw = gif::lzw_encode(rect.data(), n, 8);
+            }
         }
-        gif::write_frame(bytes, rect.data(), r, delay_cs);
+        apply_kernel<<<static_cast<unsigned>((px + 255) / 256), 256>>>(
+            reinterpret_cast<const uchar4*>(proc_f), g.idx + f * px, g.out, g.canvas, g.age, static_cast<int>(px));
+        CK_LAUNCH();
+        gif::write_frame_lzw(bytes, lzw, r, delay_cs);
+        if (canvas_rgba) {
+            cv.resize(px);
+            CK(cudaMemcpy(cv.data(), g.canvas, px, cudaMemcpyDeviceToHost));
+            for (size_t i = 0; i < px; ++i) {
+                canvas_rgba->insert(canvas_rgba->end(), pal.begin() + cv[i] * 3, pal.begin() + cv[i] * 3 + 3);
+                canvas_rgba->push_back(255);
+            }
+        }
     }
     gif::write_trailer(bytes);
     return bytes;

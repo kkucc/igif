@@ -63,6 +63,58 @@ bool emit(const std::string& dir, const Case& c, FILE* list) {
     return true;
 }
 
+int dist2(const uint8_t* p, const gif::Palette& pal, int k) {
+    const int dr = p[0] - pal[k * 3], dg = p[1] - pal[k * 3 + 1], db = p[2] - pal[k * 3 + 2];
+    return dr * dr + dg * dg + db * db;
+}
+
+std::string lossy_checks(std::vector<Case>& cases) {
+    const gif::Palette pal = test_palette();
+    const int w = 257, h = 131;
+    const size_t n = static_cast<size_t>(w) * h;
+    std::vector<uint8_t> rgba(n * 4), canvas(n), idx(n);
+    std::vector<uint16_t> tol(n), zero(n, 0);
+    const uint16_t levels[] = {0, 100, 400, 2000};
+    for (size_t i = 0; i < n; ++i) {
+        const int x = static_cast<int>(i % w), y = static_cast<int>(i / w);
+        rgba[i * 4 + 0] = static_cast<uint8_t>((x + rnd() % 9) & 255);
+        rgba[i * 4 + 1] = static_cast<uint8_t>((7 * x + y / 8) & 255);
+        rgba[i * 4 + 2] = static_cast<uint8_t>((13 * x) & 255);
+        rgba[i * 4 + 3] = 255;
+        canvas[i] = static_cast<uint8_t>(rnd() % 255);
+        int best = 0;
+        for (int k = 1; k < 255; ++k)
+            if (dist2(&rgba[i * 4], pal, k) < dist2(&rgba[i * 4], pal, best)) best = k;
+        idx[i] = rnd() % 5 == 0 ? gif::kTransparent : static_cast<uint8_t>(best);
+        tol[i] = static_cast<uint16_t>(levels[rnd() % 4] | (rnd() % 4 == 0 ? gif::kNoKeep : 0));
+    }
+    std::string report;
+    std::vector<uint8_t> d0 = idx;
+    const auto lossless = gif::lzw_encode(idx.data(), n, 8);
+    const bool same = gif::lzw_encode_lossy(d0.data(), n, {rgba.data(), canvas.data(), zero.data(), &pal}) == lossless &&
+                      d0 == idx;
+    report += std::string("lossy_zero_tol_equals_lossless ") + (same ? "ok" : "FAIL") + "\n";
+
+    std::vector<uint8_t> d1 = idx;
+    const auto lossy = gif::lzw_encode_lossy(d1.data(), n, {rgba.data(), canvas.data(), tol.data(), &pal});
+    size_t bad = 0, subs = 0;
+    for (size_t i = 0; i < n; ++i) {
+        if (d1[i] == idx[i]) continue;
+        ++subs;
+        const int t2 = tol[i] & 0x7FFF;
+        bool ok = t2 > 0;
+        if (d1[i] == gif::kTransparent) ok = ok && !(tol[i] & gif::kNoKeep) && dist2(&rgba[i * 4], pal, canvas[i]) <= t2;
+        else ok = ok && dist2(&rgba[i * 4], pal, d1[i]) <= t2;
+        bad += !ok;
+    }
+    report += "lossy_acceptance_rule " + std::string(bad == 0 && subs > 0 ? "ok" : "FAIL") + " substitutions=" +
+              std::to_string(subs) + " violations=" + std::to_string(bad) + "\n";
+    report += "lossy_smaller " + std::string(lossy.size() < lossless.size() ? "ok" : "FAIL") + " lossless=" +
+              std::to_string(lossless.size()) + " lossy=" + std::to_string(lossy.size()) + "\n";
+    cases.push_back({"lossy", w, h, {Frame{{0, 0, w, h}, canvas}, Frame{{0, 0, w, h}, d1}}});
+    return report;
+}
+
 }
 
 int main(int argc, char** argv) {
@@ -98,6 +150,12 @@ int main(int argc, char** argv) {
         c.frames.push_back(Frame{{0, 0, 1, 1}, {gif::kTransparent}});
         cases.push_back(c);
     }
+
+    const std::string report = lossy_checks(cases);
+    FILE* rep = std::fopen((dir + "/lossy.txt").c_str(), "w");
+    if (!rep) return 1;
+    std::fputs(report.c_str(), rep);
+    std::fclose(rep);
 
     FILE* list = std::fopen((dir + "/cases.txt").c_str(), "w");
     if (!list) return 1;

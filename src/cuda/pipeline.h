@@ -6,6 +6,8 @@
 #include "../app/palette.h"
 #include "../encoder/gif.h"
 
+enum class Refresh { Pixel, Frame, Off };
+
 struct Params {
     float blur_sigma = 0.0f;
     int bg_quant = 1;
@@ -16,6 +18,9 @@ struct Params {
     float tau_roi = 3.0f;
     float tau_gamma = 2.0f;
     int max_stale = 10;
+    Refresh refresh = Refresh::Pixel;
+    float refresh_tau = 24.0f;
+    float lzw_scale = 0.5f;
     float motion_refresh = 0.3f;
     int motion_delta = 12;
     bool dither_uniform = false;
@@ -35,6 +40,7 @@ struct GpuClip {
     uint8_t* idx = nullptr;
     uint8_t* canvas = nullptr;
     uint16_t* age = nullptr;
+    uint16_t* tol = nullptr;
     std::vector<float> motion;
     uint8_t* out = nullptr;
     int* bbox = nullptr;
@@ -48,7 +54,8 @@ Histogram gpu_histogram(const GpuClip& g, const Params& p);
 Points gpu_alias_samples(const GpuClip& g, const Clip& c, const Params& p);
 std::vector<Fixed3> gpu_kmeans(const Points& pts, std::vector<Fixed3> pal, int iters, int* iters_run);
 void gpu_map(GpuClip& g, const gif::Palette& pal, int K, const Params& p);
-std::vector<uint8_t> gpu_encode(GpuClip& g, double quality, const Params& p, int delay_cs, const gif::Palette& pal);
+std::vector<uint8_t> gpu_encode(GpuClip& g, double quality, const Params& p, int delay_cs, const gif::Palette& pal,
+                                std::vector<uint8_t>* canvas_rgba = nullptr);
 std::vector<uint8_t> gpu_download_proc(const GpuClip& g);
 
 inline int weight_min_q(const Params& p) { return static_cast<int>(p.w_min * 255.0f * 16.0f + 0.5f); }

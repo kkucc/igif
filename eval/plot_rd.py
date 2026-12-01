@@ -22,7 +22,10 @@ def method_color(m, seen):
 
 def load(results):
     rows = []
-    for summary in sorted(Path(results).glob("*/summary.csv")):
+    for method in ("baseline", "ours", "prev"):
+        summary = Path(results) / method / "summary.csv"
+        if not summary.exists():
+            continue
         with open(summary, newline="", encoding="utf-8") as f:
             rows += list(csv.DictReader(f))
     return rows

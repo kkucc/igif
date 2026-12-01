@@ -118,8 +118,38 @@ def test_lzw_roundtrip(tmp):
         ok, _, ff = decoders_agree(d / f"{name}.gif", w, h, n)
         if not (ok and (ff == exp).all()):
             failed.append(name)
-    check("gif: LZW/GIF writer round-trip, ffmpeg + Pillow (boundary lengths, resets, sub-rects)", not failed,
+    check("gif: LZW/GIF writer round-trip, ffmpeg + Pillow (boundary lengths, resets, sub-rects, lossy)", not failed,
           f"{len(cases)} cases" + (f", failed {failed}" if failed else ""))
+    for line in (d / "lossy.txt").read_text().splitlines():
+        name, status, *detail = line.split()
+        check(f"gif: {name}", status == "ok", " ".join(detail))
+
+
+def test_lossy_igif(exe, clip, ref, tmp, q="0.3"):
+    d = reset_dir(tmp / "lossy")
+    W, H, N = ref["width"], ref["height"], ref["frames"]
+    runs = {}
+    for name, extra in (("lossy1", []), ("lossy2", []), ("lossless", ["--lzw-scale", "0"])):
+        gif, cv = d / f"{name}.gif", d / f"{name}.rgba"
+        rc, out, err = run_igif(exe, [*clip_args(clip), *extra, "--quality", q, "--dump-canvas", str(cv), "-o", str(gif)])
+        if rc != 0:
+            check(f"igif lossy LZW ({name}) runs", False, err.strip()[-300:])
+            return
+        runs[name] = (gif, np.fromfile(cv, np.uint8).reshape(N, H, W, 4)[..., :3])
+        cv.unlink()
+    check("determinism: igif lossy LZW, two runs byte-identical", sha(runs["lossy1"][0]) == sha(runs["lossy2"][0]))
+    b_lossy, b_lossless = runs["lossy1"][0].stat().st_size, runs["lossless"][0].stat().st_size
+    check(f"igif lossy LZW is smaller than lossless at quality {q}", b_lossy < b_lossless,
+          f"{b_lossless:,d} -> {b_lossy:,d} B")
+    for name in ("lossy1", "lossless"):
+        ok, detail, ff = decoders_agree(runs[name][0], W, H, N)
+        same = ok and bool((ff == runs[name][1]).all())
+        check(f"igif {name}: encoder canvas == ffmpeg == Pillow on every frame", same, detail)
+    roi = np.logical_and.accumulate(np.stack([f[..., 3] >= 230 for f in read_frames(ref["path"], W, H)]), axis=0)
+    diff = (runs["lossy1"][1] != runs["lossless"][1]).any(axis=3)
+    check("igif lossy LZW: pixels in the ROI (I >= 0.9) since frame 0 bit-identical to lossless",
+          roi.any() and not diff[roi].any(),
+          f"ROI px {int(roi.sum()):,d}, changed in ROI {int(diff[roi].sum())}, changed outside {int(diff[~roi].sum()):,d}")
 
 
 def test_igif_parity(exe, clip, ref, tmp, label):
@@ -304,6 +334,8 @@ def main():
         check("igif rejects --tau-roi > 3 (ROI clamp cap)", rc == 2 and "tau-roi" in err, f"rc={rc}")
         test_igif_determinism_and_decode(exe, clip, ref, tmp)
         test_static_roundtrip(exe, tmp)
+        print("igif (phase 2: lossy LZW)")
+        test_lossy_igif(exe, clip, ref, tmp)
 
     print(f"\n{'ALL PASS' if not FAILS else f'{len(FAILS)} FAILED: ' + ', '.join(FAILS)}")
     sys.exit(1 if FAILS else 0)

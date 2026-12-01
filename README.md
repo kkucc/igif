@@ -8,9 +8,9 @@
 
 Steam Workshop wants your preview GIF under 2 MB. Standard encoders spend most of that budget on the background behind your artwork. `igif` is a "importance"-gif, standard idea lets do more things on whats actually important using mask.
 
-![baseline (top) vs igif (bottom), both 1.00 MB](docs/hero.gif)
+![igif output, shooy, 1.9 MB](docs/hero.gif)
 
-Figure 1. Rate-matched comparison at the 1.00 MB target budget (F, 636×358, 10 fps). Top: ROI-palette ffmpeg + gifsicle --lossy baseline. bottom: igif. Both panels show decoded frames directly from the final output GIFs.
+Figure 1. igif output for `shooy` at the 1.9 MB target: 1,898,236 bytes, default settings (rate control picked quality 0.594), speed 1/0.6, 636×358, 10 fps, 29 frames, hand-tracked DaVinci mask. This is the GIF file itself, not a re-encode.
 
 ## the problem
 
@@ -18,6 +18,11 @@ Figure 1. Rate-matched comparison at the 1.00 MB target budget (F, 636×358, 10 
 
 But the background is like half the picture, and nobody opens a preview to admire the crates.
 
+| source | baseline (1.00 MB) | **igif (1.00 MB)** |
+|---|---|---|
+| ![source](docs/crop_source.png) | ![baseline](docs/crop_baseline.png) | ![igif](docs/crop_igif.png) |
+
+Figure 2.  lossy-compression artifacts in the baseline vs igif.
 ## the idea
 
 You give igif the video plus a grayscale **importance mask**: white = the subject, gray = kinda matters (hands, props), black = who cares. Static PNG, PNG sequence, DNxHR video or a soft procedural ellipse all work. Then:
@@ -30,7 +35,7 @@ The GIF89a/LZW encoder is written from scratch, because the freeze has to know e
 
 ## does it work?
 
-Mostly yes. Test clips are three of my CS2 weapon skin previews (`F`, `float`, `shooy`). All methods get the exact same frames (636×358, 10 fps), and every metric is measured on the **decoded GIF**, not some internal buffer:
+Mostly yes. Test clips are three of my CS2 weapon skin previews (`F`, `float`, `shooy`). All methods get the exact same frames (636×358, 10 fps, sped up 1/0.6 like my real workflow), and every metric is measured on the **decoded GIF**, not some internal buffer:
 
 - **masked SSIM**: quality inside the mask (higher = better)
 - **flicker Δ**: extra shimmer the GIF adds on the subject compared to the source (lower = better, big positive = boiling dither)
@@ -41,23 +46,37 @@ Compared against:
 
 | clip | cap | baseline | prev (my old script) | **igif** |
 |---|---|---|---|---|
-| `F` (3.2 s) | 1.0 MB | 0.742 / +0.52 | 0.880 / +0.37 | **0.905 / −0.13** |
-| `float` (9.9 s) | 1.9 MB | doesn't fit | 0.716 / +3.27 | **0.898 / −0.14** |
-| `shooy` (4.9 s) | 1.9 MB | doesn't fit | 0.755 / +1.73 | doesn't fit yet (3.4 MB)  |
+| `F` (1.9 s) | 1.0 MB | 0.819 / +0.10 | 0.878 / +0.36 | **0.896 / +0.01** |
+| `F` | 1.5 MB | 0.838 / +0.03 | 0.878 / +0.36 | **0.896 / +0.01** |
+| `F` | 1.9 MB | 0.838 / +0.03 | 0.878 / +0.36 | **0.896 / +0.01** |
+| `float` (5.9 s) | 1.0 MB | doesn't fit (1.30 MB) | 0.623 / +6.36 | doesn't fit (1.27 MB) |
+| `float` | 1.5 MB | 0.546 / +7.07 | 0.792 / +2.91 | **0.881 / −0.02** |
+| `float` | 1.9 MB | 0.653 / +4.34 | 0.853 / +1.24 | **0.878 / +0.02** |
+| `shooy` (2.9 s) | 1.0 MB | doesn't fit (1.36 MB) | 0.660 / +1.40 | doesn't fit (1.43 MB) |
+| `shooy` | 1.5 MB | 0.724 / +0.48 | 0.807 / +1.57 | **0.940 / −0.09** |
+| `shooy` | 1.9 MB | 0.800 / +0.25 | 0.881 / +1.45 | **0.939 / −0.08** |
 
-*(masked SSIM / flicker Δ, full tables and RD curves in [`results/`](results/))*
+*(masked SSIM / flicker Δ, "doesn't fit" = smallest file it can make, full tables and RD curves in [`results/`](results/))*
 
-On `F`, igif at 1 MB beats the tuned baseline at 1.9 MB (0.838) on the skin. On `float`, the old script only fits by cranking `--lossy` past 1300, and the skin boils, igif stays calm. `shooy` (shooting + camera recoil) is still too fat, that's what lossy LZW is for.
+On `F`, igif at 1 MB beats the tuned baseline at 1.9 MB (0.838) on the skin. On `float`, the old script needs `--lossy` 707 to get under 1.5 MB (2950 for 1 MB), and the skin boils (+2.91), igif stays calm. `shooy` (shooting + camera recoil) fits now at 1.5 and 1.9 MB (see lossy LZW below), but not at 1 MB, there only my old script gets in.
 
-| source | baseline (1.00 MB) | **igif (1.00 MB)** |
-|---|---|---|
-| ![source](docs/crop_source.png) | ![baseline](docs/crop_baseline.png) | ![igif](docs/crop_igif.png) |
+At normal speed (1.0×, the stress test, clips ~1.7× longer) igif still fits `F` at every cap and `float` at 1.9 MB, `shooy` doesn't fit for igif at all (2.14 MB), only my old script gets it under 1.9 MB.
 
-Figure 2.  lossy-compression artifacts in the baseline vs igif.
+![igif vs prev vs baseline, shooy, 1.9 MB](docs/compare_shooy.png)
+
+Figure 3. Same frame of `shooy` (frame 20) from the three 1.9 MB GIFs: igif (1,898,236 B), prev (1,899,918 B), ffmpeg + gifsicle (1,899,936 B). Bottom row: the weapon, 3× zoom, nearest neighbour.
+
+
 
 ### the blur
 
 Originally the plan was to blur the background into a pretty bokeh. I looked at the results, it looked weird, so I ran an ablation. Blur saves ~10% of bytes and makes both the background *and* the skin worse at equal size. The real wins are the weighted palette, no background dither and the freeze. So blur is off by default (`--blur` is still there if you like the look).
+
+### lossy LZW
+
+`gifsicle --lossy` uses one error threshold for the whole frame. igif's LZW encoder can also swap a pixel for a different palette index when that lets the current string run longer, but only if what the decoder ends up showing stays close to the intended frame. Close means: 0 on the subject (the skin always gets the exact pixels), up to half the freeze tolerance on the background, and the same quality knob scales both. The encoder tracks what's on the decoder's screen after every swap, so errors don't pile up.
+
+Honest accounting: on a single frame it saves 24–43%. Over a whole clip it's less, the smallest file igif can make drops 10% (`F`), 19% (`float`), 27% (`shooy`). And part of that isn't the LZW at all. I also changed the stale rule: a background pixel within the LZW tolerance now counts as up to date instead of being re-sent every 10 frames. On `float`, just switching the 10-frame refresh off gets about the same size (1.24 vs 1.27 MB). The skin doesn't care either way, the background pays: at the lowest quality its SSIM drops to ~0.82, but under a real cap the saved bytes buy a higher quality setting.
 
 ## build & run
 
@@ -90,10 +109,13 @@ Power window around the subject + tracker on the Color page (or planar tracker i
 
 ## what's next
 
-- [ ] speed-up flag (because I couldn't make DaVinci speed things up properly, so my old script did `setpts=0.6` lol)
-- [ ] real tracked masks instead of the ellipse (it covers ~44% of the frame on `shooy`, way too generous)
-- [ ] importance-weighted lossy LZW: `gifsicle --lossy` uses one error threshold for the whole frame, igif will allow 0 error on the subject and a lot on the background
-- [ ] actually upload one to the Workshop and see what Steam does to it -->
+- [x] speed-up flag (because I couldn't make DaVinci speed things up properly, so my old script did `setpts=0.6` lol)
+- [x] real tracked mask for `shooy` instead of the ellipse (the ellipse covered ~44% of the frame, the tracked mask ~4%)
+- [x] importance-weighted lossy LZW: 0 error on the subject, a lot on the background
+- [ ] tracked masks for `F` and `float` (still ellipses)
+- [ ] held-out clips from my next skin, so nothing is tuned to these three
+- [ ] actually upload one to the Workshop and see what Steam does to it
+- [ ] release build -->
 
 ## notes
 
